@@ -175,6 +175,7 @@
         <select id="upload-section-select" class="w-full bg-white/5 border border-white/20 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-accent focus:bg-white/10">
           <!-- Options populated dynamically -->
         </select>
+        <p class="text-xs text-white/50 mt-2">New pages are hidden from guests by default — enable them with «Показать / Скрыть для гостей» in the page card.</p>
       </div>
       
       <!-- Action buttons -->
@@ -192,6 +193,7 @@
       <p id="confirm-message" class="text-white/70 mb-6"></p>
       <div class="flex gap-3 justify-end">
         <button id="confirm-cancel" class="px-4 py-2 bg-white/10 text-white rounded-lg hover:bg-white/20 transition-colors">Cancel</button>
+        <button id="confirm-alt" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors hidden">Alt</button>
         <button id="confirm-ok" class="px-4 py-2 bg-accent text-white rounded-lg hover:bg-red-600 transition-colors">Confirm</button>
       </div>
     </div>
@@ -209,32 +211,18 @@
             <button id="mode-price" class="mode-btn px-2 sm:px-3 py-1 py-1.5 text-xs sm:text-sm font-medium rounded-md bg-white/10 text-white/70 hover:bg-white/20" data-mode="price">PRICE</button>
             <button id="mode-place" class="mode-btn px-2 sm:px-3 py-1 py-1.5 text-xs sm:text-sm font-medium rounded-md bg-accent text-white" data-mode="place">PRICE PLACE</button>
           </div>
+          <!-- Copy / paste the whole page's zone markup (zones are stored in memory/localStorage; KV only on Save) -->
+          <button id="price-copy-markup" type="button" class="px-3 sm:px-4 py-1.5 sm:py-2 bg-white/10 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-white/20 transition-colors" title="Скопировать разметку (зоны) текущей страницы">Скопировать разметку</button>
+          <button id="price-paste-markup" type="button" class="px-3 sm:px-4 py-1.5 sm:py-2 bg-white/10 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-white/20 transition-colors" title="Вставить скопированные зоны на эту страницу (без сохранения в KV)">Вставить разметку</button>
+          <!-- Multi-selection of price zones (works in both PRICE and PRICE PLACE modes) -->
+          <div class="flex items-center gap-1 sm:gap-2">
+            <button id="price-select-all" type="button" class="px-2 sm:px-3 py-1.5 sm:py-2 bg-white/10 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-white/20 transition-colors" title="Выделить все ценники страницы (Shift/Ctrl/Cmd+клик — по одному)">Выбрать все</button>
+            <button id="price-clear-selection" type="button" class="px-2 sm:px-3 py-1.5 sm:py-2 bg-white/10 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-white/20 transition-colors" title="Снять выделение">Снять выделение</button>
+            <span id="price-selection-count" class="text-xs text-white/60 whitespace-nowrap px-1">Выбрано: 0 / 0</span>
+          </div>
           <button id="price-editor-save" class="px-3 sm:px-4 py-1.5 sm:py-2 bg-accent text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-600 transition-colors">Save</button>
           <button id="price-editor-close" class="px-3 sm:px-4 py-1.5 sm:py-2 bg-white/10 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-white/20 transition-colors">Close</button>
         </div>
-      </div>
-      
-      <!-- Toolbar (shown in PRICE mode) -->
-      <div id="price-toolbar" class="hidden px-3 sm:px-4 py-2 sm:py-3 border-b border-white/10 bg-primary/50 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-wrap">
-        <label class="text-xs text-white/50">Font Size:</label>
-        <select class="js-price-font-size bg-white/5 border border-white/10 rounded px-2 sm:px-3 py-1 sm:py-1.5 text-white text-xs sm:text-sm focus:outline-none focus:border-accent">
-          <option value="10">10px</option>
-          <option value="12">12px</option>
-          <option value="14">14px</option>
-          <option value="16">16px</option>
-          <option value="18">18px</option>
-          <option value="20">20px</option>
-          <option value="24" selected>24px</option>
-        </select>
-        <label class="text-xs text-white/50">Color:</label>
-        <div class="flex items-center gap-1">
-          <button class="color-btn w-5 sm:w-6 h-5 sm:h-6 rounded border-2 border-transparent" data-color="#1a1a2e" style="background:#1a1a2e" title="Dark Gray"></button>
-          <button class="color-btn w-5 sm:w-6 h-5 sm:h-6 rounded border-2 border-accent" data-color="#000000" style="background:#000000" title="Black"></button>
-          <button class="color-btn w-5 sm:w-6 h-5 sm:h-6 rounded border-2 border-transparent" data-color="#e94560" style="background:#e94560" title="Accent"></button>
-          <button class="color-btn w-5 sm:w-6 h-5 sm:h-6 rounded border-2 border-transparent" data-color="#ffffff" style="background:#ffffff" title="White"></button>
-          <button class="color-btn w-5 sm:w-6 h-5 sm:h-6 rounded border-2 border-transparent" data-color="#ffd700" style="background:#ffd700" title="Gold"></button>
-        </div>
-        <span class="text-xs text-white/40 ml-auto">PRICE PLACE: Drag rectangles | PRICE: Click zone to edit | Arrows: nudge (Shift 1%, Alt resize)</span>
       </div>
       
       <!-- Editor Area -->
@@ -253,6 +241,18 @@
           </h4>
           
           <div class="space-y-3">
+            <!-- Text Style / Effect (per-zone, stored as zone.textStyle) -->
+            <div>
+              <label class="text-xs text-white/50 block mb-1">Стиль / Эффект текста</label>
+              <select id="price-style" class="js-price-style w-full bg-white/5 border border-white/10 rounded px-2 sm:px-3 py-1.5 text-white text-xs focus:outline-none focus:border-accent">
+                <option value="flat">flat — Обычный</option>
+                <option value="liquid-gold">liquid-gold — Жидкое золото</option>
+                <option value="gold-shimmer">gold-shimmer — Золото с живым бликом</option>
+                <option value="gold-pulse">gold-pulse — Золотое дыхание</option>
+                <option value="club-neon">club-neon — Клубный неон</option>
+              </select>
+            </div>
+
             <!-- Font Size -->
             <div>
               <label class="text-xs text-white/50 block mb-1">Font Size</label>
@@ -264,6 +264,7 @@
                 <option value="18">18px</option>
                 <option value="20">20px</option>
                 <option value="24" selected>24px</option>
+                <option value="26">26px</option>
               </select>
             </div>
             
@@ -291,11 +292,66 @@
               </label>
             </div>
             
+            <!-- Bulk apply: set text style / size / color / bold for ALL price zones of this page at once -->
+            <div id="price-bulk-panel" class="mt-4 pt-3 border-t border-white/10 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h5 class="font-semibold text-xs text-white/70">Применить ко всем ценникам</h5>
+                <span id="price-bulk-count" class="text-[11px] text-white/40 whitespace-nowrap">Ценников: 0</span>
+              </div>
+
+              <div>
+                <label class="text-xs text-white/50 block mb-1" for="price-bulk-style">Стиль текста (всем)</label>
+                <select id="price-bulk-style" class="js-price-bulk-style w-full bg-white/5 border border-white/10 rounded px-2 sm:px-3 py-1.5 text-white text-xs focus:outline-none focus:border-accent">
+                  <option value="">— не менять —</option>
+                  <option value="flat">flat — Обычный</option>
+                  <option value="liquid-gold">liquid-gold — Жидкое золото</option>
+                  <option value="gold-shimmer">gold-shimmer — Золото с живым бликом</option>
+                  <option value="gold-pulse">gold-pulse — Золотое дыхание</option>
+                  <option value="club-neon">club-neon — Клубный неон</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="text-xs text-white/50 block mb-1" for="price-bulk-font-size">Размер шрифта (всем)</label>
+                <select id="price-bulk-font-size" class="js-price-bulk-font-size w-full bg-white/5 border border-white/10 rounded px-2 sm:px-3 py-1.5 text-white text-xs focus:outline-none focus:border-accent">
+                  <option value="">— не менять —</option>
+                  <option value="10">10px</option>
+                  <option value="12">12px</option>
+                  <option value="14">14px</option>
+                  <option value="16">16px</option>
+                  <option value="18">18px</option>
+                  <option value="20">20px</option>
+                  <option value="24">24px</option>
+                  <option value="26">26px</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="text-xs text-white/50 flex items-center gap-2 mb-1">
+                  <input type="checkbox" id="price-bulk-color-enabled" class="js-price-bulk-color-enabled w-4 h-4 rounded border-white/30 text-accent focus:ring-accent">
+                  <span>Цвет текста (всем)</span>
+                </label>
+                <input type="color" id="price-bulk-color" class="js-price-bulk-color w-8 h-8 sm:w-10 sm:h-10 rounded border-2 border-white/20 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" value="#000000" disabled>
+              </div>
+
+              <div>
+                <label class="text-xs text-white/50 block mb-1" for="price-bulk-bold">Жирность (всем)</label>
+                <select id="price-bulk-bold" class="js-price-bulk-bold w-full bg-white/5 border border-white/10 rounded px-2 sm:px-3 py-1.5 text-white text-xs focus:outline-none focus:border-accent">
+                  <option value="">— не менять —</option>
+                  <option value="bold">Bold — жирный</option>
+                  <option value="regular">Regular — обычный</option>
+                </select>
+              </div>
+
+              <button id="price-bulk-apply" type="button" class="w-full px-3 py-2 bg-accent text-white text-xs font-medium rounded-lg hover:bg-red-600 transition-colors">Применить ко всем ценникам</button>
+              <p class="text-[11px] text-white/40">Действует на все ценники текущей страницы. Сохранение — кнопкой Save.</p>
+            </div>
+
             <!-- Price Hint -->
             <p id="price-hint" class="text-xs text-white/40 mt-4 text-center">PRICE PLACE: Drag to create zones. PRICE: Click zone to edit.</p>
 
             <!-- Keyboard nudge hint -->
-            <div class="mt-3 pt-3 border-t border-white/10 text-xs text-white/40 space-y-1">
+            <div class="price-nudge-block mt-3 pt-3 border-t border-white/10 text-xs text-white/40 space-y-1">
               <p class="font-semibold text-white/60">Keyboard nudge (selected zone)</p>
               <p>Arrows: move 0.1%</p>
               <p>Shift + Arrows: move 1%</p>
@@ -314,5 +370,6 @@
   <script>
     initializeAdmin();
   </script>
+
 </body>
 </html>

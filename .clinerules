@@ -31,7 +31,8 @@
 }
 ```
 - **Sections**: `food-section`, `drinks-section`, `promo-modal`, `birthday-modal`
-- **Images**: Each has `id`, `src` (R2 URL), `alt`, `prices[]` (legacy), `priceZones[]` (new)
+- **Images**: Each has `id`, `src` (R2 URL), `alt`, `prices[]` (legacy), `priceZones[]` (new), `hidden` (bool, default `false`)
+- **Page visibility**: `hidden: true` = page switched OFF for guests via the admin toggle («Показать / Скрыть для гостей»). The flag lives on the PAGE object next to its own `priceZones`/`prices`; rendering only FILTERS the array (`BarMenuApp.visiblePages`) and never re-indexes it, so zones stay bound to their page id (`data-image-id`). Legacy string pages (`"url"`) are normalized (`normalizePage` → `{ id: page-<slug>, src, alt, prices: [], hidden: false }`) on the client, in the admin and in `functions/api/admin/config.js`. A section whose pages are all hidden is not rendered and its nav button is dropped (`isTargetAvailable`); modal sliders count only visible pages.
 - **Price Zone**: `{ id, x_percent, y_percent, w_percent, h_percent, text, fontSize, color, textShadow }`
 
 ### Price Editor (Admin)

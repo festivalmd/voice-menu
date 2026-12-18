@@ -25,6 +25,67 @@ const MODAL_HINT_GAP_MS = 5000;
 const MODAL_EDGE_TAP_MAX_MOVE_PX = 10;
 const MODAL_EDGE_TAP_MAX_TIME_MS = 400;
 
+/**
+ * Live price-tag effects via the Web Animations API (el.animate(...)).
+ * This is the ONLY animation mechanism for `zone.textStyle`; the `.price-style-*`
+ * CSS rules hold just the static look (gold gradient / neon base color) and no
+ * inline poller / setInterval exists anywhere.
+ *
+ * Animated properties never fight the CSS:
+ *  - gold-pulse / gold-shimmer: the text is a gradient (CSS `color: transparent
+ *    !important; text-shadow: none !important` + `-webkit-background-clip: text`),
+ *    so only `opacity` (+ `transform: scale()` for pulse) is animated - GPU
+ *    friendly and visible on top of any background-clip.
+ *  - club-neon: plain colored text, CSS uses NO `!important` on color/text-shadow,
+ *    so the WAAPI animation of `color` + `text-shadow` wins cleanly.
+ * A previous animation on the element is always cancelled first (also when the
+ * style became non-animated -> static CSS only).
+ * Called whenever a `.price-tag` element is created or re-rendered. The copy in
+ * admin.js (for `.zone-content`) MUST stay identical to this one.
+ */
+function applyPriceAnimation(el, textStyle) {
+  if (!el || typeof el.animate !== 'function') return;
+  // Always clear a previous live animation on this element before (re)starting.
+  if (el._priceAnim) {
+    el._priceAnim.cancel();
+    el._priceAnim = null;
+  }
+
+  let keyframes;
+  let options;
+  if (textStyle === 'gold-pulse') {
+    keyframes = [
+      { offset: 0, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 0.55, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 0.72, opacity: 1, transform: 'scale(1.06)' },
+      { offset: 0.88, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 1, opacity: 0.78, transform: 'scale(1)' }
+    ];
+    options = { duration: 3800, iterations: Infinity, easing: 'ease-in-out' };
+  } else if (textStyle === 'gold-shimmer') {
+    keyframes = [
+      { offset: 0, opacity: 0.82 },
+      { offset: 0.42, opacity: 0.82 },
+      { offset: 0.50, opacity: 1 },
+      { offset: 0.58, opacity: 0.82 },
+      { offset: 1, opacity: 0.82 }
+    ];
+    options = { duration: 6000, iterations: Infinity, easing: 'ease-in-out' };
+  } else if (textStyle === 'club-neon') {
+    keyframes = [
+      { offset: 0, color: '#ff99cc', textShadow: '0 0 4px rgba(236, 72, 153, 0.55), 0 2px 3px #000000' },
+      { offset: 0.5, color: '#ffd9ec', textShadow: '0 0 9px rgba(244, 114, 182, 0.85), 0 2px 3px #000000' },
+      { offset: 1, color: '#ff99cc', textShadow: '0 0 4px rgba(236, 72, 153, 0.55), 0 2px 3px #000000' }
+    ];
+    options = { duration: 2400, iterations: Infinity, easing: 'ease-in-out' };
+  } else {
+    // Non-animated styles (flat / liquid-gold) -> static CSS only.
+    return;
+  }
+
+  el._priceAnim = el.animate(keyframes, options);
+}
+
 class BarMenuApp {
   constructor() {
     this.header = document.getElementById('main-header');
@@ -104,22 +165,35 @@ class BarMenuApp {
     // image; otherwise fall back to the first menu image so the landing keeps a
     // background even before a separate one is uploaded.
     const heroSection = this.config.sections.find(s => s.id === 'hero-section');
-    const heroImg = heroSection?.images?.[0]?.src;
+    const heroPages = BarMenuApp.visiblePages(heroSection?.images, 'hero-section');
+    const heroImg = heroPages[0]?.src;
     // Fall back to the first real menu section - never a modal section, so a
     // promo/birthday picture can't accidentally become the landing background.
+    // Only pages the admin left ON are eligible.
     const firstMenuSection = this.config.sections
-      .find(s => s.id !== 'hero-section' && !BarMenuApp.isModalSection(s) && s.images?.length)
-      || this.config.sections.find(s => s.id !== 'hero-section' && s.images?.length);
-    const firstMenuImg = firstMenuSection?.images?.[0]?.src;
+      .find(s => s.id !== 'hero-section' && !BarMenuApp.isModalSection(s) && BarMenuApp.visiblePages(s.images, s.id).length)
+      || this.config.sections.find(s => s.id !== 'hero-section' && BarMenuApp.visiblePages(s.images, s.id).length);
+    const firstMenuImg = firstMenuSection ? BarMenuApp.visiblePages(firstMenuSection.images, firstMenuSection.id)[0]?.src : '';
     const src = heroImg || firstMenuImg;
     if (src) heroBg.style.backgroundImage = `url('${src}')`;
   }
 
   renderNavigation() {
+    // A nav button whose target section has NO visible page (every page was
+    // switched off in the admin) is dropped, so the guest never taps into an
+    // empty section / empty modal. Buttons with an external link are always
+    // kept. The config itself is never modified - this is render-time only.
+    const isVisibleButton = (btn) => {
+      if (!btn) return false;
+      if (btn.link) return true; // external link (e.g. KARAOKE)
+      const target = btn.target || btn.id;
+      return this.isTargetAvailable(target);
+    };
+
     // Horizontal nav (header)
     const horizontalNav = document.getElementById('horizontal-nav');
     if (horizontalNav && this.config?.navigation?.horizontal) {
-      horizontalNav.innerHTML = this.config.navigation.horizontal.map(btn => {
+      horizontalNav.innerHTML = this.config.navigation.horizontal.filter(isVisibleButton).map(btn => {
         // The promo button keeps the SAME special highlight it has in the hero
         // (vertical) nav: an animated gradient (`.promo-text` + `bg-clip-text`)
         // instead of the plain white/hover/active text of the other buttons.
@@ -145,7 +219,7 @@ class BarMenuApp {
         mic: '<circle cx="12" cy="8" r="5"/><path d="M7.5 6.5h9"/><path d="M7 8.5h10"/><path d="M7.5 10.5h9"/><path d="M12 13v5.5"/><path d="M9.5 21h5"/><path d="M12 18.5V21"/>'
       };
 
-      verticalNav.innerHTML = this.config.navigation.vertical.map(btn => {
+      verticalNav.innerHTML = this.config.navigation.vertical.filter(isVisibleButton).map(btn => {
         const iconPath = iconPaths[btn.icon] || iconPaths.utensils;
         const isPromo = btn.id === 'promo';
         const textClass = isPromo ? 'promo-text text-transparent bg-clip-text bg-gradient-to-r from-accent via-red-500 to-orange-500' : 'text-white hover:text-accent';
@@ -197,6 +271,89 @@ class BarMenuApp {
     return section.type === 'modal' || BarMenuApp.modalSectionIds().indexOf(id) !== -1;
   }
 
+  /* ------------------------------------------------------------------ *
+   * Page visibility (admin toggle "Показать / Скрыть для гостей")
+   *
+   * Every page (image) of a section may carry a `hidden` flag written by the
+   * admin panel. The flag lives on the PAGE OBJECT, next to its own
+   * `priceZones` / `prices`, so switching a page off never touches the price
+   * data and never shifts the zones of the other pages: the config array is
+   * only FILTERED for rendering, never re-indexed, and every zone stays bound
+   * to its page through the page id (`data-image-id`).
+   *
+   * Backward compatibility: a page may still be stored as a plain URL string
+   * (old configs). `normalizePage()` turns it into an object so all the
+   * rendering code works with one shape only.
+   * ------------------------------------------------------------------ */
+
+  /** True when the admin switched this page OFF for guests. */
+  static isPageHidden(page) {
+    if (page === null || page === undefined) return true;
+    if (typeof page === 'string') return false; // legacy bare URL = visible
+    if (typeof page !== 'object') return false;
+    if (page.hidden === true || page.hidden === 'true' || page.hidden === 1) return true;
+    // Tolerate equivalent flags some older configs may use.
+    if (page.visible === false || page.enabled === false) return true;
+    return false;
+  }
+
+  /**
+   * Normalize one config page into an object:
+   *   "https://..."            -> { id, src, alt, prices: [], hidden: false }
+   *   { src, alt, priceZones } -> unchanged (hidden defaults to false)
+   * The id is kept when present (zones are bound to it) and derived from the
+   * URL only for legacy string entries.
+   */
+  static normalizePage(page, index = 0, sectionId = '') {
+    if (typeof page === 'string') {
+      const src = page.trim();
+      return { id: BarMenuApp.legacyPageId(src, sectionId, index), src, alt: '', prices: [], hidden: false };
+    }
+    if (!page || typeof page !== 'object') {
+      return { id: BarMenuApp.legacyPageId('', sectionId, index), src: '', alt: '', prices: [], hidden: false };
+    }
+    if (!page.id) {
+      // Never mutate the config object here - work on a shallow copy.
+      return { ...page, id: BarMenuApp.legacyPageId(page.src || '', sectionId, index) };
+    }
+    return page;
+  }
+
+  /** Stable id for a legacy (string / id-less) page: derived from its URL. */
+  static legacyPageId(src, sectionId = '', index = 0) {
+    const base = String(src || '').split('/').pop() || '';
+    const slug = base.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+    return slug ? `page-${slug}` : `page-${sectionId || 'section'}-${index}`;
+  }
+
+  /**
+   * Visible pages of a section, in their ORIGINAL config order. Hidden pages
+   * (and their price zones) are dropped for the guest only - the config, the
+   * page ids and therefore the zone binding are untouched.
+   */
+  static visiblePages(images, sectionId = '') {
+    const list = Array.isArray(images) ? images : [];
+    return list
+      .map((page, index) => BarMenuApp.normalizePage(page, index, sectionId))
+      .filter(page => !BarMenuApp.isPageHidden(page));
+  }
+
+  /** Ids of the pages a guest can currently see (used to bind nav buttons). */
+  static visiblePageIds(images) {
+    return BarMenuApp.visiblePages(images).map(page => page.id).filter(Boolean);
+  }
+
+  /**
+   * Can a guest open this target? Used to hide navigation buttons whose
+   * section ended up empty (every page hidden) or whose modal has no slides.
+   */
+  isTargetAvailable(targetId) {
+    if (!targetId || !this.config?.sections) return true; // unknown targets: keep
+    const section = this.config.sections.find(s => s.id === targetId);
+    if (!section) return true; // not a section (e.g. external link) - keep the button
+    return BarMenuApp.visiblePages(section.images, section.id).length > 0;
+  }
+
   /**
    * Resolve a real modal element (#promo-modal / #birthday-modal). It must be
    * the full-screen dialog, never an accidental in-page clone, so the check is
@@ -215,11 +372,16 @@ class BarMenuApp {
     container.innerHTML = this.config.sections
       .filter(section => section.id !== 'hero-section' && !BarMenuApp.isModalSection(section))
       .map(section => {
-      return `
+        // Only pages the admin left ON reach the guest. A section whose pages
+        // are ALL hidden renders nothing at all (no empty heading / spacing),
+        // and its nav button is dropped by renderNavigation().
+        const pages = BarMenuApp.visiblePages(section.images, section.id);
+        if (pages.length === 0) return '';
+        return `
         <section id="${section.id}" class="menu-section" aria-labelledby="${section.id}-title">
           <h2 id="${section.id}-title" class="sr-only" data-i18n="${section.titleKey}">${section.id.toUpperCase()}</h2>
           <div class="space-y-4">
-            ${section.images.map(img => {
+            ${pages.map(img => {
               // Reserve the picture's box BEFORE it is decoded. A lazy image that
               // suddenly grows from 0px to Npx while the finger is dragging is
               // exactly what makes native scrolling stutter / jump, so the
@@ -236,7 +398,7 @@ class BarMenuApp {
           </div>
         </section>
       `;
-    }).join('');
+      }).join('');
   }
 
   /**
@@ -293,7 +455,10 @@ class BarMenuApp {
     if (!slider) return;
 
     const section = this.config?.sections?.find(s => s.id === sectionId);
-    const images = section?.images || [];
+    // Only pages the admin left ON become slides, so the dots, the `1 / N`
+    // counter, the arrows and the "is-single" state are all computed from the
+    // VISIBLE slide count - a hidden page never leaves a gap or a ghost dot.
+    const images = BarMenuApp.visiblePages(section?.images, sectionId);
     const name = sectionId.replace('-modal', ''); // 'promo' | 'birthday'
 
     // Slides: each occupies 100% of the slider and centers the image (object-contain).
@@ -847,9 +1012,13 @@ class BarMenuApp {
 
     // Build a lookup so the lazy observer can resolve an overlay back to its
     // config image without re-scanning the whole config on every intersection.
+    // Keyed by the PAGE ID (stable, independent of visibility), so a page being
+    // hidden or another page being removed can never move prices to a neighbour.
     this.priceDataByImageId = new Map();
     this.config.sections.forEach(section => {
-      (section.images || []).forEach(img => {
+      const pages = (Array.isArray(section.images) ? section.images : [])
+        .map((page, index) => BarMenuApp.normalizePage(page, index, section.id));
+      pages.forEach(img => {
         this.priceDataByImageId.set(img.id, BarMenuApp.normalizePriceData(img));
       });
     });
@@ -896,15 +1065,20 @@ class BarMenuApp {
   /**
    * Price payload for one image: `priceZones` (new) wins, legacy `prices[]` is the
    * fallback. Every entry is normalized to carry a `price` property.
+   * The zones belong to THIS page only (they are read from the page object), so
+   * hiding another page in the section can never shift them.
    */
   static normalizePriceData(img) {
-    const source = (img?.priceZones && img.priceZones.length > 0)
-      ? img.priceZones
-      : (img?.prices || []);
-    return source.map(p => ({
-      ...p,
-      price: p.price !== undefined ? p.price : (p.text || '')
-    }));
+    if (!img || typeof img !== 'object') return [];
+    const zones = Array.isArray(img.priceZones) ? img.priceZones : [];
+    const legacy = Array.isArray(img.prices) ? img.prices : [];
+    const source = zones.length > 0 ? zones : legacy;
+    return source
+      .filter(p => p && typeof p === 'object')
+      .map(p => ({
+        ...p,
+        price: p.price !== undefined ? p.price : (p.text || '')
+      }));
   }
 
   renderPriceTags(imageId, prices) {
@@ -918,10 +1092,23 @@ class BarMenuApp {
     overlay.innerHTML = prices.map(price => {
       const color = price.color || '#000000';
       const textShadow = price.textShadow ? '0 0 4px rgba(0, 0, 0, 0.8)' : 'none';
-      const fontWeight = price.bold === false ? 400 : 800;
+      // BOLD = 900 (heavier than the old 800) - matches the admin preview and CSS.
+      const fontWeight = price.bold === false ? 400 : 900;
       const text = price.price !== undefined && price.price !== null
         ? price.price
         : (price.text || '');
+
+      // Per-zone text style / effect (zone.textStyle): the `price-style-<name>`
+      // CSS class fully owns color + text-shadow (and animations) for non-'flat'
+      // styles. For those we OMIT the inline color/text-shadow, otherwise the
+      // inline props would win over the class and hide the gradient / glow.
+      // `champagne-3d` was removed from the project - any leftover value in old
+      // data is treated as 'flat' so it safely renders as a plain solid color.
+      const rawTextStyle = (price.textStyle && price.textStyle !== 'flat') ? price.textStyle : null;
+      const textStyle = (rawTextStyle === 'champagne-3d') ? null : rawTextStyle;
+      const styleClass = textStyle ? ` price-style-${textStyle}` : '';
+      const inlineColor = textStyle ? '' : ` color: ${color};`;
+      const inlineShadow = textStyle ? '' : ` text-shadow: ${textShadow};`;
 
       // Fluid font size proportional to the image width (container query units),
       // identical to the admin editor: what the admin sees == what the visitor sees.
@@ -937,9 +1124,9 @@ class BarMenuApp {
         // admin. The tag OCCUPIES that rectangle 1:1 (width/height in %), so it
         // hides the old price on the JPG only inside the drawn box - no box around it.
         return `
-          <div class="price-tag"
-               style="left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; font-size: clamp(8px, ${cqw}cqw, 96px); font-weight: ${fontWeight}; color: ${color}; text-shadow: ${textShadow};"
-               data-price-id="${price.id}">
+          <div class="price-tag${styleClass}"
+               style="left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; font-size: clamp(8px, ${cqw}cqw, 96px); font-weight: ${fontWeight};${inlineColor}${inlineShadow}"
+               data-text-style="${textStyle || ''}" data-price-id="${price.id}">
             ${text}
           </div>
         `;
@@ -947,13 +1134,19 @@ class BarMenuApp {
 
       // Legacy `prices[]` (no rectangle): fall back to a centered point label.
       return `
-        <div class="price-tag"
-             style="left: ${x}%; top: ${y}%; transform: translate(-50%, -50%); font-size: clamp(8px, ${cqw}cqw, 96px); font-weight: ${fontWeight}; color: ${color}; text-shadow: ${textShadow};"
-             data-price-id="${price.id}">
+        <div class="price-tag${styleClass}"
+             style="left: ${x}%; top: ${y}%; transform: translate(-50%, -50%); font-size: clamp(8px, ${cqw}cqw, 96px); font-weight: ${fontWeight};${inlineColor}${inlineShadow}"
+             data-text-style="${textStyle || ''}" data-price-id="${price.id}">
           ${text}
         </div>
       `;
     }).join('');
+
+    // Live shimmer / pulse / neon effects run via the Web Animations API
+    // (CSS @keyframes break on .price-tag because of `container-type: inline-size`).
+    overlay.querySelectorAll('.price-tag').forEach(el => {
+      applyPriceAnimation(el, el.dataset.textStyle || '');
+    });
   }
 
   /**
@@ -1185,6 +1378,8 @@ class BarMenuApp {
 
   smoothScrollTo(sectionId) {
     const section = document.getElementById(sectionId);
+    // The section may not be rendered at all (all its pages were hidden in the
+    // admin) - a smooth scroll to a missing element would jump to the top.
     if (!section) return;
 
     const headerHeight = this.headerHeight();
@@ -1204,6 +1399,11 @@ class BarMenuApp {
   openModal(modalName) {
     const modal = this.getModalEl(modalName) || (modalName === 'promo' ? this.promoModal : this.birthdayModal);
     if (!modal) return;
+
+    // Nothing to show (every page of this modal section is switched off in the
+    // admin): never open an empty full-screen dialog.
+    const section = this.config?.sections?.find(s => s.id === `${modalName}-modal`);
+    if (section && BarMenuApp.visiblePages(section.images, section.id).length === 0) return;
 
     this.scrollPosition = window.pageYOffset;
 

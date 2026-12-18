@@ -3,6 +3,75 @@
  * Handles navigation editing, image management (upload/delete/reorder), config saving, price editor
  */
 
+/**
+ * Live price-tag effects via the Web Animations API (el.animate(...)).
+ * This is the ONLY animation mechanism for `zone.textStyle`; the `.price-style-*`
+ * CSS rules hold just the static look (gold gradient / neon base color) and no
+ * inline poller / setInterval exists anywhere.
+ *
+ * Animated properties never fight the CSS:
+ *  - gold-pulse / gold-shimmer: the text is a gradient (CSS `color: transparent
+ *    !important; text-shadow: none !important` + `-webkit-background-clip: text`),
+ *    so only `opacity` (+ `transform: scale()` for pulse) is animated - GPU
+ *    friendly and visible on top of any background-clip.
+ *  - club-neon: plain colored text, CSS uses NO `!important` on color/text-shadow,
+ *    so the WAAPI animation of `color` + `text-shadow` wins cleanly.
+ * A previous animation on the element is always cancelled first (also when the
+ * style became non-animated -> static CSS only).
+ * Called whenever a `.zone-content` element is created or re-rendered. The copy
+ * in app.js (for `.price-tag`) MUST stay identical to this one.
+ */
+function applyPriceAnimation(el, textStyle) {
+  if (!el || typeof el.animate !== 'function') return;
+  // Always clear a previous live animation on this element before (re)starting.
+  if (el._priceAnim) {
+    el._priceAnim.cancel();
+    el._priceAnim = null;
+  }
+
+  let keyframes;
+  let options;
+  if (textStyle === 'gold-pulse') {
+    keyframes = [
+      { offset: 0, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 0.55, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 0.72, opacity: 1, transform: 'scale(1.06)' },
+      { offset: 0.88, opacity: 0.78, transform: 'scale(1)' },
+      { offset: 1, opacity: 0.78, transform: 'scale(1)' }
+    ];
+    options = { duration: 3800, iterations: Infinity, easing: 'ease-in-out' };
+  } else if (textStyle === 'gold-shimmer') {
+    keyframes = [
+      { offset: 0, opacity: 0.82 },
+      { offset: 0.42, opacity: 0.82 },
+      { offset: 0.50, opacity: 1 },
+      { offset: 0.58, opacity: 0.82 },
+      { offset: 1, opacity: 0.82 }
+    ];
+    options = { duration: 6000, iterations: Infinity, easing: 'ease-in-out' };
+  } else if (textStyle === 'club-neon') {
+    keyframes = [
+      { offset: 0, color: '#ff99cc', textShadow: '0 0 4px rgba(236, 72, 153, 0.55), 0 2px 3px #000000' },
+      { offset: 0.5, color: '#ffd9ec', textShadow: '0 0 9px rgba(244, 114, 182, 0.85), 0 2px 3px #000000' },
+      { offset: 1, color: '#ff99cc', textShadow: '0 0 4px rgba(236, 72, 153, 0.55), 0 2px 3px #000000' }
+    ];
+    options = { duration: 2400, iterations: Infinity, easing: 'ease-in-out' };
+  } else {
+    // Non-animated styles (flat / liquid-gold) -> static CSS only.
+    return;
+  }
+
+  el._priceAnim = el.animate(keyframes, options);
+}
+
+/**
+ * localStorage key for the "Скопировать разметку / Вставить разметку" clipboard.
+ * It stores a snapshot of the price zones of a page (all zone fields: position,
+ * size, fontSize, color, bold, textStyle, ...). Used only inside the admin panel;
+ * inserting from it never writes to the config in KV (that is done by Save).
+ */
+const PRICE_CLIPBOARD_KEY = 'vc-admin-price-clipboard';
+
 class AdminPanel {
   constructor() {
     this.config = null;
@@ -124,6 +193,79 @@ class AdminPanel {
     }
   }
 
+  // ============ PAGE (IMAGE) NORMALIZATION ============
+  // Every page of a section is guaranteed to be an OBJECT with:
+  //   - a stable `id`  -> the price zones (`priceZones` / `prices`) are bound to
+  //     the page through this id, never through a filtered array index, so
+  //     hiding a page can never shift another page's prices;
+  //   - a boolean `hidden` flag (default false) -> the guest visibility switch.
+  // Legacy configs may store a page as a plain URL string: it is converted here
+  // (src = the string, id derived from the URL) so the rest of the panel only
+  // ever deals with objects. Existing `priceZones` / `prices` / `alt` / extra
+  // fields are kept untouched.
+
+  /** Stable id for a page that has none yet (legacy string entry). */
+  static legacyPageId(src, sectionId = '', index = 0) {
+    const base = String(src || '').split('/').pop() || '';
+    const slug = base.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+    return slug ? `page-${slug}` : `page-${sectionId || 'section'}-${index}`;
+  }
+
+  /** Normalize a single page entry to the object format (in place, returns it). */
+  normalizePage(page, sectionId, index) {
+    if (typeof page === 'string') {
+      const src = page.trim();
+      return {
+        id: AdminPanel.legacyPageId(src, sectionId, index),
+        src,
+        alt: '',
+        prices: [],
+        priceZones: [],
+        hidden: false
+      };
+    }
+    if (!page || typeof page !== 'object') {
+      return { id: AdminPanel.legacyPageId('', sectionId, index), src: '', alt: '', prices: [], priceZones: [], hidden: false };
+    }
+    if (!page.id) page.id = AdminPanel.legacyPageId(page.src || '', sectionId, index);
+    if (!Array.isArray(page.prices)) page.prices = [];
+    if (!Array.isArray(page.priceZones)) page.priceZones = [];
+    if (typeof page.hidden !== 'boolean') {
+      page.hidden = page.hidden === true || page.hidden === 'true' || page.visible === false || page.enabled === false;
+    }
+    return page;
+  }
+
+  /** Normalize every page of every section (called once after loading config). */
+  normalizeConfigPages() {
+    if (!this.config || !Array.isArray(this.config.sections)) return;
+    this.config.sections.forEach(section => {
+      if (!Array.isArray(section.images)) section.images = [];
+      section.images = section.images.map((page, index) => this.normalizePage(page, section.id, index));
+    });
+  }
+
+  /** Resolve a page by its id across ALL sections (visibility does not matter). */
+  findPage(imageId) {
+    for (const section of this.config?.sections || []) {
+      const page = (section.images || []).find(p => p && p.id === imageId);
+      if (page) return { section, page };
+    }
+    return null;
+  }
+
+  /** Human readable preview URL for a page (supports legacy string entries). */
+  static pageSrc(page) {
+    if (typeof page === 'string') return page;
+    return page?.src || '';
+  }
+
+  /** True when the page is switched OFF for guests. */
+  static isPageHidden(page) {
+    if (!page || typeof page !== 'object') return false;
+    return page.hidden === true;
+  }
+
   async loadConfig() {
     try {
       const response = await fetch('/api/admin/config');
@@ -134,6 +276,7 @@ class AdminPanel {
       this.ensurePromoSection();
       this.ensureKaraokeNav();
       this.ensureMenuTitle();
+      this.normalizeConfigPages();
     } catch (error) {
       console.error('Error loading config:', error);
       this.showToast('Failed to load configuration', 'error');
@@ -253,6 +396,12 @@ class AdminPanel {
       if (this.confirmCallback) this.confirmCallback();
       this.hideConfirm();
     });
+    // Second (optional) action of the confirm modal: e.g. "Добавить" vs "Заменить"
+    // when pasting page markup over a page that already has price zones.
+    document.getElementById('confirm-alt')?.addEventListener('click', () => {
+      if (this.confirmAltCallback) this.confirmAltCallback();
+      this.hideConfirm();
+    });
 
     document.getElementById('confirm-modal')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) this.hideConfirm();
@@ -269,11 +418,17 @@ class AdminPanel {
     document.getElementById('price-editor-save')?.addEventListener('click', () => this.savePrices());
     document.getElementById('mode-place')?.addEventListener('click', () => this.setPriceEditorMode('place'));
     document.getElementById('mode-price')?.addEventListener('click', () => this.setPriceEditorMode('price'));
-    // Style controls (font size / color / shadow) live in BOTH the toolbar and the
-    // sidebar. They are bound by class (querySelectorAll) on purpose: previously a
-    // duplicate `id="price-font-size"` meant only the hidden toolbar select got the
-    // listener, so changing the visible sidebar select did nothing.
+    // Page markup copy/paste (zones only; no KV save on paste).
+    document.getElementById('price-copy-markup')?.addEventListener('click', () => this.copyCurrentPageMarkup());
+    document.getElementById('price-paste-markup')?.addEventListener('click', () => this.pastePageMarkup());
+    // Multi-selection controls in the header (visible in PLACE and PRICE modes).
+    document.getElementById('price-select-all')?.addEventListener('click', () => this.selectAllZones());
+    document.getElementById('price-clear-selection')?.addEventListener('click', () => this.clearZoneSelection());
+    // Style controls (font size / color / shadow) all live in the right sidebar
+    // Price Style panel. They are bound by class (querySelectorAll) on purpose so
+    // a missing element can never throw a null error if a control is removed.
     this.bindPriceStyleControls();
+    this.bindPriceBulkControls();
 
     document.addEventListener('click', (e) => {
       const pricesBtn = e.target.closest('.btn-prices');
@@ -285,9 +440,9 @@ class AdminPanel {
     document.getElementById('btn-save-all')?.addEventListener('click', () => this.saveAll());
   }
 
-  // Bind font size / color / shadow controls. Bound by class on purpose: these
-  // elements exist in BOTH the toolbar and the sidebar, and a duplicate
-  // `id="price-font-size"` used to wire only the (hidden) toolbar select.
+  // Bind font size / color / shadow controls. Bound by class (querySelectorAll) so
+  // the absence of any control (e.g. a removed top toolbar) can never throw a null
+  // error - only the existing sidebar controls get a listener.
   bindPriceStyleControls() {
     document.querySelectorAll('.js-price-font-size').forEach(el => {
       el.addEventListener('change', (e) => this.updateSelectedZoneStyle('fontSize', e.target.value));
@@ -300,6 +455,25 @@ class AdminPanel {
     });
     document.querySelectorAll('.js-price-bold').forEach(el => {
       el.addEventListener('change', (e) => this.updateSelectedZoneStyle('bold', e.target.checked));
+    });
+    // Per-zone text style / effect (zone.textStyle). Bound by class so it keeps
+    // working if there are several dropdowns; currently it lives only in the
+    // right sidebar (#price-style).
+    document.querySelectorAll('.js-price-style').forEach(el => {
+      el.addEventListener('change', (e) => this.updateSelectedZoneStyle('textStyle', e.target.value));
+    });
+  }
+
+  // Bind the "apply to all price zones of this page" controls. The color picker is
+  // enabled only when its "Цвет текста (всем)" checkbox is ticked, so an uncheck
+  // means "do not change the color" rather than "paint everything black".
+  bindPriceBulkControls() {
+    document.getElementById('price-bulk-apply')?.addEventListener('click', () => this.applyBulkStyleToAllZones());
+    document.querySelectorAll('.js-price-bulk-color-enabled').forEach(cb => {
+      const colorInputs = () => document.querySelectorAll('.js-price-bulk-color');
+      const sync = () => colorInputs().forEach(inp => { inp.disabled = !cb.checked; });
+      cb.addEventListener('change', sync);
+      sync();
     });
   }
 
@@ -445,21 +619,48 @@ class AdminPanel {
       const badge = isHero
         ? '<span class="text-xs px-2 py-0.5 bg-accent/20 text-accent rounded ml-2">Background</span>'
         : (isModal ? '<span class="text-xs px-2 py-0.5 bg-accent/20 text-accent rounded ml-2">Modal</span>' : '');
+      const pages = Array.isArray(section.images) ? section.images : [];
+      const hiddenCount = pages.filter(p => AdminPanel.isPageHidden(p)).length;
+      // Section-level hint: how many pages are switched off for guests (and
+      // whether that means the whole section is invisible to them).
+      const hiddenBadge = hiddenCount === 0
+        ? ''
+        : `<span class="text-xs px-2 py-1 rounded ${hiddenCount === pages.length ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-white/50'}" title="${hiddenCount === pages.length ? 'All pages are hidden: guests do not see this section or its nav button' : 'Pages hidden from guests'}">${hiddenCount === pages.length ? 'all hidden' : `${hiddenCount} hidden`}</span>`;
       return `
         <section class="bg-white/5 rounded-xl p-4">
           <div class="flex items-center justify-between mb-4">
             <h3 class="font-semibold text-lg">${section.titleKey || section.id} ${badge}</h3>
             <div class="flex items-center gap-2">
-              <span class="text-xs text-white/40 px-2 py-1 bg-white/5 rounded">${section.images?.length || 0} images</span>
+              <span class="text-xs text-white/40 px-2 py-1 bg-white/5 rounded">${pages.length} images</span>
+              ${hiddenBadge}
               ${isHero ? '' : `<button class="btn-clear-section-images p-2 text-white/40 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors bg-white/5 border border-white/10" data-section-id="${section.id}" title="Delete all images in this section (keeps the section)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v12m-6 0h12"/></svg></button>`}
             </div>
           </div>
           <div class="sortable-images grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-section-id="${section.id}">
-            ${section.images?.map((img, index) => `
-              <div class="image-item bg-white/5 rounded-lg overflow-hidden relative group" data-image-id="${img.id}" data-index="${index}">
-                <div class="aspect-[4/3] overflow-hidden relative"><img src="${img.src}" alt="${img.alt}" class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"><div class="drag-handle absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity" style="cursor: grab;"><svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg></div></div>
-                <div class="p-3"><div class="flex items-center justify-between mb-2"><span class="text-sm font-medium truncate">${img.alt}</span><span class="text-xs text-white/40 px-2 py-0.5 bg-white/5 rounded">${img.id}</span></div><div class="flex items-center gap-2"><input type="text" class="flex-1 bg-white/5 border border-white/10 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-accent" value="${img.alt}" data-field="alt" data-image-id="${img.id}"><button class="btn-prices p-2 text-white/50 hover:text-accent hover:bg-white/10 rounded transition-colors" data-image-id="${img.id}" data-section-id="${section.id}" title="Manage Prices"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0l1-1m-1 1l-1-1"/></svg></button><button class="btn-delete-image p-2 text-white/50 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors" data-image-id="${img.id}" data-section-id="${section.id}" title="Delete"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v12m-6 0h12"/></svg></button></div></div></div>
-            `).join('')}
+            ${pages.map((img, index) => {
+              const src = AdminPanel.pageSrc(img);
+              const alt = img.alt || '';
+              const hidden = AdminPanel.isPageHidden(img);
+              const zoneCount = (img.priceZones?.length || 0) || (img.prices?.length || 0);
+              // A hidden page is only DIMMED (opacity .55) + badged - it stays
+              // fully usable: it can be selected, reordered, opened in the price
+              // editor and switched back on at any time. `hidden` lives on the
+              // page object itself, so its zones are never touched.
+              return `
+              <div class="image-item bg-white/5 rounded-lg overflow-hidden relative group${hidden ? ' is-hidden' : ''}" data-image-id="${img.id}" data-section-id="${section.id}" data-index="${index}" data-hidden="${hidden ? 'true' : 'false'}">
+                <div class="image-item-media aspect-[4/3] overflow-hidden relative"><img src="${src}" alt="${alt}" loading="lazy" class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"><div class="drag-handle absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity" style="cursor: grab;"><svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg></div>
+                  ${hidden ? `<span class="page-hidden-badge">Скрыто от гостей</span>` : ''}
+                </div>
+                <div class="p-3"><div class="flex items-center justify-between mb-2"><span class="text-sm font-medium truncate">${alt}</span><span class="text-xs text-white/40 px-2 py-0.5 bg-white/5 rounded">${zoneCount ? `${zoneCount} prices` : img.id}</span></div><div class="flex items-center gap-2"><input type="text" class="flex-1 min-w-0 bg-white/5 border border-white/10 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-accent" value="${alt}" data-field="alt" data-image-id="${img.id}"><button class="btn-prices p-2 text-white/50 hover:text-accent hover:bg-white/10 rounded transition-colors" data-image-id="${img.id}" data-section-id="${section.id}" title="Manage Prices"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0l1-1m-1 1l-1-1"/></svg></button><button class="btn-delete-image p-2 text-white/50 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors" data-image-id="${img.id}" data-section-id="${section.id}" title="Delete"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v12m-6 0h12"/></svg></button></div>
+                  <!-- Guest visibility switch (deliberately separate from Delete) -->
+                  <label class="page-visibility-toggle${hidden ? ' is-off' : ''}" title="Показать / Скрыть для гостей" data-image-id="${img.id}">
+                    <input type="checkbox" class="js-page-visibility" data-image-id="${img.id}" data-section-id="${section.id}" ${hidden ? '' : 'checked'} aria-label="Show this page to guests">
+                    <span class="page-visibility-track" aria-hidden="true"><span class="page-visibility-knob"></span></span>
+                    <span class="page-visibility-label">${hidden ? 'Скрыто для гостей' : 'Показана гостям'}</span>
+                  </label>
+                </div></div>
+            `;
+            }).join('')}
           </div>
         </section>
       `;
@@ -471,15 +672,34 @@ class AdminPanel {
     document.querySelectorAll('.btn-clear-section-images').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); this.confirmClearSectionImages(btn.dataset.sectionId); });
     });
+    // Guest visibility toggles. Bound by class so a re-render never leaves a
+    // stale listener behind; `change` (not `click`) keeps keyboard/AT working.
+    // The label click is stopped so the sortable drag handler never engages.
+    document.querySelectorAll('.js-page-visibility').forEach(input => {
+      input.addEventListener('change', () => this.setPageVisibility(input.dataset.imageId, input.checked));
+      input.closest('.page-visibility-toggle')?.addEventListener('click', (e) => e.stopPropagation());
+      input.closest('.page-visibility-toggle')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    });
 
     document.querySelectorAll('.sortable-images').forEach(container => {
       if (typeof Sortable !== 'undefined') {
         new Sortable(container, {
           animation: 150, group: 'menu-images', ghostClass: 'sortable-ghost',
+          // Reordering moves the WHOLE page object (id + priceZones + hidden),
+          // so the zones always travel with their own page.
           onEnd: (evt) => {
             const sectionId = evt.target.dataset.sectionId;
             const section = this.config.sections.find(s => s.id === sectionId);
-            if (section && evt.from === evt.to) { const [moved] = section.images.splice(evt.oldIndex, 1); section.images.splice(evt.newIndex, 0, moved); this.markDirty(); }
+            if (section && evt.from === evt.to) {
+              const imageId = evt.item.dataset.imageId;
+              const fromIndex = section.images.findIndex(img => img && img.id === imageId);
+              if (fromIndex === -1) return;
+              const [moved] = section.images.splice(fromIndex, 1);
+              // Insert by the new DOM position among the section's cards.
+              const targetIndex = Math.max(0, Math.min(evt.newIndex, section.images.length));
+              section.images.splice(targetIndex, 0, moved);
+              this.markDirty();
+            }
           },
           onAdd: (evt) => {
             const fromSectionId = evt.from.dataset.sectionId;
@@ -489,8 +709,13 @@ class AdminPanel {
             const toSection = this.config.sections.find(s => s.id === toSectionId);
             if (fromSection && toSection) {
               const movedItem = evt.item.dataset.imageId;
-              const itemIndex = fromSection.images.findIndex(img => img.id === movedItem);
-              if (itemIndex !== -1) { const [item] = fromSection.images.splice(itemIndex, 1); toSection.images.splice(evt.newIndex, 0, item); this.markDirty(); }
+              const itemIndex = fromSection.images.findIndex(img => img && img.id === movedItem);
+              if (itemIndex !== -1) {
+                const [item] = fromSection.images.splice(itemIndex, 1);
+                const targetIndex = Math.max(0, Math.min(evt.newIndex, toSection.images.length));
+                toSection.images.splice(targetIndex, 0, item);
+                this.markDirty();
+              }
             }
           }
         });
@@ -507,6 +732,66 @@ class AdminPanel {
       const img = section.images?.find(i => i.id === imageId);
       if (img) { img.alt = alt; this.markDirty(); return; }
     }
+  }
+
+  /**
+   * Turn the guest visibility of ONE page on/off.
+   * `visible === false` -> `hidden: true` (page + its price zones are not
+   * rendered for guests), `true` -> `hidden: false`.
+   *
+   * The flag is written on the page object found by its STABLE id, so:
+   *   - the page keeps its place, id, `priceZones` and legacy `prices` - the
+   *     price tags stay bound to this exact page and never shift to a neighbour;
+   *   - the config array itself is never filtered/re-indexed (filtering happens
+   *     only at render time on the client);
+   *   - the change is persisted immediately (KV), like the delete action, so a
+   *     forgotten "Save" cannot resurrect a page that must stay hidden.
+   */
+  async setPageVisibility(imageId, visible) {
+    const found = this.findPage(imageId);
+    if (!found) return;
+    const { section, page } = found;
+    const nextHidden = visible === false;
+    if (page.hidden === nextHidden) return;
+
+    page.hidden = nextHidden;
+    // Keep the zone data untouched - only the visibility flag changes.
+    if (!Array.isArray(page.prices)) page.prices = [];
+    if (!Array.isArray(page.priceZones)) page.priceZones = [];
+
+    // Optimistic UI: dim / undim the card right away (no full re-render, so the
+    // scroll position and the sortable state are preserved).
+    const card = document.querySelector(`.image-item[data-image-id="${imageId}"]`);
+    if (card) {
+      card.classList.toggle('is-hidden', nextHidden);
+      card.dataset.hidden = nextHidden ? 'true' : 'false';
+      const toggle = card.querySelector('.page-visibility-toggle');
+      if (toggle) {
+        toggle.classList.toggle('is-off', nextHidden);
+        const label = toggle.querySelector('.page-visibility-label');
+        if (label) label.textContent = nextHidden ? 'Скрыто для гостей' : 'Показана гостям';
+      }
+      let badge = card.querySelector('.page-hidden-badge');
+      if (nextHidden && !badge) {
+        badge = document.createElement('span');
+        badge.className = 'page-hidden-badge';
+        badge.textContent = 'Скрыто от гостей';
+        (card.querySelector('.image-item-media') || card).prepend(badge);
+      } else if (!nextHidden && badge) {
+        badge.remove();
+      }
+    }
+
+    this.markDirty();
+    await this.saveConfig();
+    // Re-render so the section header ("N hidden" / "all hidden") stays accurate.
+    this.renderImagesTab();
+    this.showToast(
+      nextHidden
+        ? `Page hidden from guests (${section.titleKey || section.id})`
+        : `Page shown to guests (${section.titleKey || section.id})`,
+      'success'
+    );
   }
 
   // ============ IMAGE UPLOAD ============
@@ -564,27 +849,42 @@ class AdminPanel {
         if (result.success) {
           successCount++;
           const section = this.config.sections.find(s => s.id === sectionId);
-          if (section) { section.images.push({ id: `${sectionId}-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`, src: result.url, alt: file.name.replace(/\.[^/.]+$/, ''), prices: [] }); this.markDirty(); }
+          if (section) {
+            // New pages start HIDDEN from guests (hidden: true) so an uploaded
+            // image is never exposed until it is switched on in the page card
+            // ("Показать / Скрыть для гостей"). It still gets a stable id, so
+            // the page stays fully editable (price zones, styles) in /pad.
+            const page = this.normalizePage({
+              id: `${sectionId}-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+              src: result.url,
+              alt: file.name.replace(/\.[^/.]+$/, ''),
+              prices: [],
+              priceZones: [],
+              hidden: true
+            }, sectionId, section.images.length);
+            section.images.push(page);
+            this.markDirty();
+          }
         } else throw new Error(result.error || 'Upload failed');
       } catch (error) { console.error('Upload error:', error); }
     }
 
     this.closeUploadModal();
     this.renderImagesTab();
-    this.showToast(`${successCount}/${fileArray.length} image(s) uploaded to ${this.config.sections.find(s => s.id === sectionId)?.titleKey || sectionId}`, successCount > 0 ? 'success' : 'error');
+    this.showToast(`${successCount}/${fileArray.length} image(s) uploaded to ${this.config.sections.find(s => s.id === sectionId)?.titleKey || sectionId} (hidden from guests until switched on)`, successCount > 0 ? 'success' : 'error');
   }
 
   // ============ IMAGE DELETE ============
   confirmDelete(sectionId, imageId) {
     const section = this.config.sections.find(s => s.id === sectionId);
-    const image = section?.images?.find(i => i.id === imageId);
+    const image = section?.images?.find(i => i && i.id === imageId);
     this.showConfirm('Delete Image', `Are you sure you want to delete "${image?.alt || imageId}"?`, async () => {
       const target = this.config.sections.find(s => s.id === sectionId);
       // Only the IMAGE is removed (or the single entry filtered out): the section
       // itself is NEVER dropped from config.sections - when its last image goes,
       // it stays in the list with `images: []` so it can be refilled at any time.
       if (target) {
-        target.images = (Array.isArray(target.images) ? target.images : []).filter(i => i.id !== imageId);
+        target.images = (Array.isArray(target.images) ? target.images : []).filter(i => (i && i.id) !== imageId);
         await this.saveConfig();
         this.renderImagesTab();
         this.showToast('Image deleted', 'success');
@@ -616,7 +916,7 @@ class AdminPanel {
   // ============ PRICE EDITOR ============
   openPriceEditor(sectionId, imageId) {
     const section = this.config.sections.find(s => s.id === sectionId);
-    const image = section?.images?.find(i => i.id === imageId);
+    const image = section?.images?.find(i => i && i.id === imageId);
     if (!section || !image) return;
 
     this.currentPriceImage = { sectionId, imageId };
@@ -638,15 +938,23 @@ class AdminPanel {
     }
     this.priceEditorMode = 'place';
     this.selectedZoneId = null;
+    this.selectedZoneIds = new Set();
+    this._zoneDragEndedAt = 0;
 
     const modal = document.getElementById('price-editor-modal');
     const title = document.getElementById('price-editor-title');
     const container = document.getElementById('price-editor-container');
 
     title.textContent = `Price Editor: ${image.alt}`;
+    // A page switched off for guests can still be edited freely - just make it
+    // obvious that its prices will not be visible to visitors right now.
+    if (AdminPanel.isPageHidden(image)) title.textContent = `Price Editor: ${image.alt} (скрыто от гостей)`;
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     this.setPriceEditorModeUI('place');
+    // Start each editing session with neutral "bulk apply" controls (nothing ticked).
+    this.resetPriceBulkControls();
+    this.updateSelectionCount();
 
     // The wrapper is sized (in px) to exactly match the image display area, so the
     // overlay (inset:0) covers the image precisely - no letterbox math anywhere.
@@ -718,7 +1026,6 @@ setPriceEditorMode(mode) {
     const saveBtn = document.getElementById('price-editor-save');
     const hint = document.getElementById('price-hint');
     const sidebar = document.getElementById('price-sidebar');
-    const toolbar = document.getElementById('price-toolbar');
     
     if (mode === 'place') {
       placeBtn.className = 'mode-btn px-3 py-1.5 text-sm font-medium rounded-md bg-accent text-white';
@@ -729,16 +1036,14 @@ setPriceEditorMode(mode) {
       // (font size / text color / text shadow). Inline display is used because the
       // sidebar has a `lg:block` utility that would otherwise override `hidden`.
       if (sidebar) { sidebar.classList.add('hidden'); sidebar.style.display = 'none'; }
-      if (toolbar) { toolbar.classList.add('hidden'); toolbar.style.display = 'none'; }
     } else {
       placeBtn.className = 'mode-btn px-3 py-1.5 text-sm font-medium rounded-md bg-white/10 text-white/70 hover:bg-white/20';
       priceBtn.className = 'mode-btn px-3 py-1.5 text-sm font-medium rounded-md bg-accent text-white';
       saveBtn.textContent = 'Save Prices';
       hint.textContent = 'PRICE: Click zone to edit text. Selected zone can be nudged with arrow keys (Shift 1%, Alt resize).';
       // PRICE mode = reveal style settings. Clear the inline override so the
-      // sidebar falls back to its classes (`hidden lg:block`) and the toolbar shows.
+      // sidebar falls back to its classes (`hidden lg:block`).
       if (sidebar) { sidebar.classList.remove('hidden'); sidebar.style.display = ''; }
-      if (toolbar) { toolbar.classList.remove('hidden'); toolbar.style.display = ''; }
     }
   }
 
@@ -792,7 +1097,8 @@ setPriceEditorMode(mode) {
       // Stop the page from scrolling once we know we will consume the key.
       e.preventDefault();
       if (this.nudgeSelectedZone(dx, dy, dw, dh)) {
-        this.selectZone(this.selectedZoneId); // keep the highlight in sync
+        // Keep the multi-selection intact - only refresh the highlight classes.
+        this.refreshSelectionUI();
       }
     };
 
@@ -903,8 +1209,14 @@ setPriceEditorMode(mode) {
           const y_percent = Math.round((top / drawRect.height) * 1000) / 10;
           const w_percent = Math.round((width / drawRect.width) * 1000) / 10;
           const h_percent = Math.round((height / drawRect.height) * 1000) / 10;
-          
+
+          // Drawing a new zone: addPriceZone() selects it and the previous
+          // selection is replaced - it is never cleared in this branch.
           this.addPriceZone(x_percent, y_percent, w_percent, h_percent);
+        } else if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          // Clean click on the empty sheet (no rectangle drawn, no Shift/Ctrl/Cmd)
+          // clears the selection. A drag that drew a zone keeps its selection.
+          this.clearZoneSelection();
         }
         
         selectionRect.remove();
@@ -959,7 +1271,7 @@ setPriceEditorMode(mode) {
   }
 
   addPriceZone(x_percent, y_percent, w_percent, h_percent) {
-    this.priceEditorZones.push({
+    const newZone = {
       id: `zone-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       x_percent, y_percent, w_percent, h_percent,
       text: '',
@@ -967,38 +1279,156 @@ setPriceEditorMode(mode) {
       color: '#000000',
       textShadow: false,
       bold: true,
+      // Per-zone text style / effect. 'flat' = plain solid color that keeps the
+      // standard color + shadow (default for old pages). Other values map to
+      // the `.price-style-<name>` CSS classes (gold gradients / neon / pulse).
+      textStyle: 'flat',
       // No colored fill inside the zone - the admin shows only a thin contour for
       // positioning; the client price tag has no background either.
       backgroundColor: 'transparent'
-    });
+    };
+    this.priceEditorZones.push(newZone);
+    // A freshly drawn zone becomes the only selected (and active) zone.
+    this.setZoneSelection([newZone.id], newZone.id);
     this.renderPriceZoneList();
     this.renderZoneOverlay();
   }
 
-  selectZone(zoneId) {
-    this.selectedZoneId = zoneId;
-    document.querySelectorAll('.price-zone').forEach(el => {
-      const isSelected = el.dataset.zoneId === zoneId;
-      if (isSelected) el.classList.add('ring-2', 'ring-accent');
-      else el.classList.remove('ring-2', 'ring-accent');
-    });
-    document.querySelectorAll('.price-zone-item').forEach(el => {
-      const isSelected = el.dataset.zoneId === zoneId;
-      if (isSelected) el.classList.add('ring-2', 'ring-accent');
-      else el.classList.remove('ring-2', 'ring-accent');
-    });
+  // ============ ZONE MULTI-SELECTION ============
+  // `selectedZoneIds` (Set) = all highlighted zones (click / Shift+click / "Выбрать
+  // все"); `selectedZoneId` = the ACTIVE zone whose style is shown in the sidebar
+  // controls and which is moved by the arrow keys. The active zone is always part
+  // of `selectedZoneIds` (or null when nothing is selected).
 
-    // Reflect the selected zone's style in the controls (toolbar + sidebar)
-    const zone = this.priceEditorZones.find(z => z.id === zoneId);
-    if (zone) {
-      const sizeValue = String(zone.fontSize || 24);
-      document.querySelectorAll('.js-price-font-size').forEach(el => {
-        if ([...el.options].some(o => o.value === sizeValue)) el.value = sizeValue;
-      });
-      document.querySelectorAll('.js-price-color').forEach(el => { el.value = zone.color || '#000000'; });
-      document.querySelectorAll('.js-price-shadow').forEach(el => { el.checked = !!zone.textShadow; });
-      document.querySelectorAll('.js-price-bold').forEach(el => { el.checked = zone.bold !== false; });
+  isZoneSelected(zoneId) {
+    return this.selectedZoneIds instanceof Set && this.selectedZoneIds.has(zoneId);
+  }
+
+  /** Selected zone ids that still exist in the editor, in list order. */
+  getSelectedZoneIds() {
+    if (!(this.selectedZoneIds instanceof Set)) this.selectedZoneIds = new Set();
+    return this.priceEditorZones
+      .filter(z => this.selectedZoneIds.has(z.id))
+      .map(z => z.id);
+  }
+
+  /** Replace the whole selection. Active zone falls back to the first selected. */
+  setZoneSelection(zoneIds, activeZoneId = null) {
+    const valid = new Set((this.priceEditorZones || []).map(z => z.id));
+    const next = new Set();
+    (zoneIds || []).forEach(id => { if (valid.has(id)) next.add(id); });
+    this.selectedZoneIds = next;
+    let active = activeZoneId && next.has(activeZoneId) ? activeZoneId : null;
+    if (!active && next.size > 0) active = next.values().next().value;
+    this.selectedZoneId = active;
+    this.refreshSelectionUI();
+    this.refreshSidebarControls();
+    return next;
+  }
+
+  /** Shift/Ctrl/Cmd-click toggle: add or remove one zone from the selection. */
+  toggleZoneSelection(zoneId) {
+    if (!this.priceEditorZones.some(z => z.id === zoneId)) return;
+    if (!(this.selectedZoneIds instanceof Set)) this.selectedZoneIds = new Set();
+    if (this.selectedZoneIds.has(zoneId)) {
+      this.selectedZoneIds.delete(zoneId);
+      if (this.selectedZoneId === zoneId) {
+        const remaining = this.getSelectedZoneIds();
+        this.selectedZoneId = remaining.length ? remaining[remaining.length - 1] : null;
+      }
+    } else {
+      this.selectedZoneIds.add(zoneId);
+      this.selectedZoneId = zoneId;
     }
+    this.refreshSelectionUI();
+    if (this.selectedZoneId) this.refreshSidebarControls();
+  }
+
+
+  selectAllZones() {
+    const ids = this.priceEditorZones.map(z => z.id);
+    if (ids.length === 0) { this.clearZoneSelection(); return; }
+    const active = this.selectedZoneId && ids.includes(this.selectedZoneId) ? this.selectedZoneId : ids[0];
+    this.setZoneSelection(ids, active);
+  }
+
+  clearZoneSelection() {
+    this.selectedZoneIds = new Set();
+    this.selectedZoneId = null;
+    this.refreshSelectionUI();
+  }
+
+  /** Drop ids that no longer exist (after delete / paste / duplicate). */
+  pruneZoneSelection() {
+    const valid = new Set((this.priceEditorZones || []).map(z => z.id));
+    if (!(this.selectedZoneIds instanceof Set)) this.selectedZoneIds = new Set();
+    [...this.selectedZoneIds].forEach(id => { if (!valid.has(id)) this.selectedZoneIds.delete(id); });
+    if (this.selectedZoneId && !valid.has(this.selectedZoneId)) this.selectedZoneId = null;
+    if (!this.selectedZoneId) {
+      // E.g. the active zone was just deleted: fall back to another selected one.
+      const remaining = this.getSelectedZoneIds();
+      this.selectedZoneId = remaining.length ? remaining[remaining.length - 1] : null;
+    }
+    this.refreshSelectionUI();
+  }
+
+  /** Paint highlight classes on sheet zones + list items and refresh the counter. */
+  refreshSelectionUI() {
+    const selected = this.selectedZoneIds instanceof Set ? this.selectedZoneIds : new Set();
+    const paint = (el) => {
+      const id = el.dataset.zoneId;
+      const isSel = selected.has(id);
+      el.classList.toggle('ring-2', isSel);
+      el.classList.toggle('ring-accent', isSel);
+      el.classList.toggle('zone-selected', isSel);
+      el.classList.toggle('zone-active', isSel && id === this.selectedZoneId);
+    };
+    document.querySelectorAll('.price-zone').forEach(paint);
+    document.querySelectorAll('.price-zone-item').forEach(paint);
+    this.updateSelectionCount();
+  }
+
+  /** «Выбрано: N / M» badge in the price editor header. */
+  updateSelectionCount() {
+    const el = document.getElementById('price-selection-count');
+    if (!el) return;
+    const zones = Array.isArray(this.priceEditorZones) ? this.priceEditorZones : [];
+    const selectedCount = this.getSelectedZoneIds().length;
+    el.textContent = `Выбрано: ${selectedCount} / ${zones.length}`;
+  }
+
+  /** Reflect the ACTIVE zone's style in the sidebar controls. */
+  refreshSidebarControls() {
+    const zone = this.priceEditorZones.find(z => z.id === this.selectedZoneId);
+    if (!zone) return;
+    const sizeValue = String(zone.fontSize || 24);
+    document.querySelectorAll('.js-price-font-size').forEach(el => {
+      if ([...el.options].some(o => o.value === sizeValue)) el.value = sizeValue;
+    });
+    document.querySelectorAll('.js-price-color').forEach(el => { el.value = zone.color || '#000000'; });
+    document.querySelectorAll('.js-price-shadow').forEach(el => { el.checked = !!zone.textShadow; });
+    document.querySelectorAll('.js-price-bold').forEach(el => { el.checked = zone.bold !== false; });
+    // Reflect the per-zone text style / effect in the sidebar dropdown.
+    const styleValue = zone.textStyle || 'flat';
+    document.querySelectorAll('.js-price-style').forEach(el => {
+      if ([...el.options].some(o => o.value === styleValue)) el.value = styleValue;
+    });
+  }
+
+
+  /**
+   * Select a zone. Without `additive` the selection collapses to this single zone
+   * (plain click); with `additive` (Shift/Ctrl/Cmd-click) the zone is toggled in
+   * the multi-selection.
+   */
+  selectZone(zoneId, { additive = false } = {}) {
+    if (!zoneId) return;
+    if (additive) { this.toggleZoneSelection(zoneId); return; }
+    if (!this.priceEditorZones.some(z => z.id === zoneId)) return;
+    this.selectedZoneIds = new Set([zoneId]);
+    this.selectedZoneId = zoneId;
+    this.refreshSelectionUI();
+    this.refreshSidebarControls();
   }
 
   updateSelectedZoneStyle(property, value) {
@@ -1037,6 +1467,57 @@ setPriceEditorMode(mode) {
 
     const w = Number(zone.w_percent) || 0;
     const h = Number(zone.h_percent) || 0;
+
+    // Multi-selection: a pure MOVE (no Alt-resize) shifts EVERY selected zone
+    // by the same clamped delta, so relative offsets are preserved and no zone
+    // leaves the sheet. Resize stays single-zone (active zone only).
+    const selectedIds = this.getSelectedZoneIds();
+    const isGroupMove = !dw && !dh && (dx || dy) && selectedIds.length > 1 && selectedIds.includes(zone.id);
+    if (isGroupMove) {
+      const groupZones = selectedIds
+        .map(id => this.priceEditorZones.find(z => z.id === id))
+        .filter(Boolean);
+      if (groupZones.length > 1) {
+        let minX = Infinity, maxRight = -Infinity, minY = Infinity, maxBottom = -Infinity;
+        groupZones.forEach(z => {
+          const zx = Number(z.x_percent) || 0;
+          const zy = Number(z.y_percent) || 0;
+          const zw = Number(z.w_percent) || 0;
+          const zh = Number(z.h_percent) || 0;
+          minX = Math.min(minX, zx);
+          maxRight = Math.max(maxRight, zx + zw);
+          minY = Math.min(minY, zy);
+          maxBottom = Math.max(maxBottom, zy + zh);
+        });
+
+        // One shared delta clamped so the whole group stays inside 0..100.
+        const groupDx = clamp(dx, -minX, Math.max(-minX, 100 - maxRight));
+        const groupDy = clamp(dy, -minY, Math.max(-minY, 100 - maxBottom));
+        if (!groupDx && !groupDy) return false;
+
+        let changed = false;
+        groupZones.forEach(z => {
+          const zw = Number(z.w_percent) || 0;
+          const zh = Number(z.h_percent) || 0;
+          const oldX = z.x_percent;
+          const oldY = z.y_percent;
+          const nx = round2(clamp((Number(oldX) || 0) + groupDx, 0, Math.max(0, 100 - zw)));
+          const ny = round2(clamp((Number(oldY) || 0) + groupDy, 0, Math.max(0, 100 - zh)));
+          if (nx !== oldX || ny !== oldY) changed = true;
+          z.x_percent = nx;
+          z.y_percent = ny;
+        });
+        if (!changed) return false;
+
+        // Selection (selectedZoneIds + active selectedZoneId) is untouched.
+        this.syncCurrentImageZones();
+        this.markDirty();
+        this.renderZoneOverlay();
+        this.renderPriceZoneList();
+        return true;
+      }
+    }
+
     const x = round2(clamp((Number(zone.x_percent) || 0) + dx, 0, Math.max(0, 100 - w)));
     const y = round2(clamp((Number(zone.y_percent) || 0) + dy, 0, Math.max(0, 100 - h)));
 
@@ -1045,9 +1526,10 @@ setPriceEditorMode(mode) {
     zone.x_percent = x;
     zone.y_percent = y;
 
+    this.syncCurrentImageZones();
+    this.markDirty();
     this.renderZoneOverlay();
     this.renderPriceZoneList();
-    this.markDirty();
     return true;
   }
 
@@ -1056,7 +1538,7 @@ setPriceEditorMode(mode) {
     if (!list) return;
 
     list.innerHTML = this.priceEditorZones.map((zone, index) => `
-      <div class="price-zone-item bg-white/5 rounded-lg p-3 ${this.selectedZoneId === zone.id ? 'ring-2 ring-accent' : ''}" data-zone-id="${zone.id}">
+      <div class="price-zone-item bg-white/5 rounded-lg p-3 ${this.isZoneSelected(zone.id) ? 'ring-2 ring-accent zone-selected' : ''}${this.isZoneSelected(zone.id) && this.selectedZoneId === zone.id ? ' zone-active' : ''}" data-zone-id="${zone.id}">
         <div class="flex items-center gap-2 mb-2">
           <span class="text-xs text-white/50">#${index + 1}</span>
           <span class="flex-1 bg-white/5 border border-white/10 rounded px-2 py-1 text-white text-xs font-bold">${zone.text || '—'}</span>
@@ -1070,6 +1552,9 @@ setPriceEditorMode(mode) {
         <div class="text-xs text-white/40 flex gap-4">
           <span>X: ${zone.x_percent}% Y: ${zone.y_percent}%</span>
           <span>W: ${zone.w_percent}% H: ${zone.h_percent}%</span>
+          ${zone.textStyle && zone.textStyle !== 'flat'
+            ? `<span class="text-gold" style="color:#ffd700">${zone.textStyle}</span>`
+            : '<span>flat</span>'}
         </div>
       </div>
     `).join('');
@@ -1084,9 +1569,12 @@ setPriceEditorMode(mode) {
 
     document.querySelectorAll('.price-zone-item').forEach(item => {
       item.addEventListener('click', (e) => {
-        if (!e.target.closest('button')) this.selectZone(item.dataset.zoneId);
+        if (!e.target.closest('button')) {
+          this.selectZone(item.dataset.zoneId, { additive: e.shiftKey || e.ctrlKey || e.metaKey });
+        }
       });
     });
+    this.refreshSelectionUI();
   }
 
   renderZoneOverlay() {
@@ -1103,17 +1591,32 @@ setPriceEditorMode(mode) {
       const fontFamily = zone.fontFamily || 'inherit';
       const color = zone.color || '#000000';
       const textShadow = zone.textShadow ? '0 0 4px rgba(0,0,0,0.8)' : 'none';
-      const fontWeight = zone.bold === false ? 400 : 800;
+      // BOLD = 900 (heavier than the old 800) to match the client .price-tag rule.
+      const fontWeight = zone.bold === false ? 400 : 900;
+      // Per-zone text style / effect: the `price-style-<name>` CSS class fully
+      // owns color + text-shadow (and any animation) for non-'flat' styles. For
+      // those we must OMIT the inline color/text-shadow, or the inline props
+      // would override the class (inline wins over any CSS rule).
+      // `champagne-3d` was removed from the project - any leftover value in old
+      // data is treated as 'flat' so it safely renders as a plain solid color.
+      const rawTextStyle = (zone.textStyle && zone.textStyle !== 'flat') ? zone.textStyle : null;
+      const textStyle = (rawTextStyle === 'champagne-3d') ? null : rawTextStyle;
+      const styleClass = textStyle ? ` price-style-${textStyle}` : '';
+      const inlineColor = textStyle ? '' : ` color: ${color};`;
+      const inlineShadow = textStyle ? '' : ` text-shadow: ${textShadow};`;
+      const isSelected = this.isZoneSelected(zone.id);
+      const isActive = isSelected && this.selectedZoneId === zone.id;
       
       return `
-        <div class="price-zone absolute ${this.selectedZoneId === zone.id ? 'ring-2 ring-accent' : ''}" 
+        <div class="price-zone absolute ${isSelected ? 'ring-2 ring-accent zone-selected' : ''}${isActive ? ' zone-active' : ''}" 
              style="left: ${zone.x_percent}%; top: ${zone.y_percent}%; width: ${zone.w_percent}%; height: ${zone.h_percent}%;"
              data-zone-id="${zone.id}">
           <!-- Zone contour only: transparent fill, thin dashed border for positioning -->
           <div class="absolute inset-0 border border-dashed border-accent/70 pointer-events-none" style="background: transparent !important;"></div>
           <!-- Text content - editable on click in PRICE mode -->
-          <div class="zone-content absolute inset-0 flex items-center justify-center" 
-               style="font-size: clamp(8px, ${cqw}cqw, 96px); font-family: ${fontFamily}; color: ${color}; font-weight: ${fontWeight}; text-shadow: ${textShadow}; pointer-events:none;">
+          <div class="zone-content absolute inset-0 flex items-center justify-center${styleClass}" 
+               data-text-style="${textStyle || ''}"
+               style="font-size: clamp(8px, ${cqw}cqw, 96px); font-family: ${fontFamily}; font-weight: ${fontWeight};${inlineColor}${inlineShadow} pointer-events:none;">
             ${zone.text || '—'}
           </div>
           ${this.priceEditorMode === 'place' ? `
@@ -1133,6 +1636,13 @@ setPriceEditorMode(mode) {
         </div>
       `;
     }).join('');
+
+    // Live shimmer / pulse / neon effects run via the Web Animations API so the
+    // admin preview matches the visitor (CSS @keyframes break on container-type
+    // elements in Chrome).
+    overlay.querySelectorAll('.zone-content').forEach(el => {
+      applyPriceAnimation(el, el.dataset.textStyle || '');
+    });
 
     if (this.priceEditorMode === 'place') {
       // Bind the zone delete (x) button BEFORE drag/resize so pressing it always
@@ -1172,6 +1682,11 @@ setPriceEditorMode(mode) {
       // PRICE mode: only enable text editing via click, no dragging/resizing
       this.makeZonesTextEditableOnly();
     }
+
+    // Selection highlight + counters always reflect the freshly rendered DOM.
+    this.refreshSelectionUI();
+    // Keep the bulk panel's "Ценников: N" counter in sync with the zone list.
+    this.updatePriceBulkCount();
   }
 
   makeZonesDraggableAndResizable() {
@@ -1179,46 +1694,134 @@ setPriceEditorMode(mode) {
     if (!overlay) return;
     // Overlay (inset:0) exactly matches the image area, so its rect IS the image rect.
     // Zones are positioned in % of the overlay, so px <-> % uses this single rect.
-    const rect = overlay.getBoundingClientRect();
+    // The rect is (re)read on mousedown/mousemove - never cached at bind time.
+    const round1 = (v) => Math.round(v * 10) / 10;
 
     overlay.querySelectorAll('.price-zone').forEach(zone => {
-      let isDragging = false, isResizing = false;
-      let startX, startY, startLeft, startTop, startWidth, startHeight;
+      let isDragging = false, isResizing = false, isGroupDrag = false;
+      let startX = 0, startY = 0, startLeft = 0, startTop = 0, startWidth = 0, startHeight = 0;
+      let startXPercent = 0, startYPercent = 0;
+      let rect = null;
+      let groupEntries = [];
+
+      // Shared delta (px) for a GROUP drag, clamped ONCE so every zone of the
+      // group stays fully inside the sheet and the relative offsets inside the
+      // group never change (single shared delta for all members).
+      const clampGroupDelta = (dx, dy, list = groupEntries) => {
+        let minDX = -Infinity, maxDX = Infinity, minDY = -Infinity, maxDY = Infinity;
+        list.forEach(en => {
+          minDX = Math.max(minDX, -en.startLeft);
+          maxDX = Math.min(maxDX, rect.width - en.startRight);
+          minDY = Math.max(minDY, -en.startTop);
+          maxDY = Math.min(maxDY, rect.height - en.startBottom);
+        });
+        return {
+          dx: Math.max(minDX, Math.min(maxDX, dx)),
+          dy: Math.max(minDY, Math.min(maxDY, dy))
+        };
+      };
 
       const onMouseMove = (e) => {
         if (!isDragging && !isResizing) return;
+        if (!rect || !rect.width || !rect.height) return;
+        // Delta is ALWAYS measured from the mousedown origin (never incremental)
+        // so nothing accumulates / drifts during a long drag.
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
 
         if (isDragging) {
-          let newLeft = Math.max(0, Math.min(rect.width - startWidth, startLeft + dx));
-          let newTop = Math.max(0, Math.min(rect.height - startHeight, startTop + dy));
-          zone.style.left = `${newLeft}px`; zone.style.top = `${newTop}px`;
+          if (isGroupDrag && groupEntries.length > 1) {
+            const d = clampGroupDelta(dx, dy);
+            groupEntries.forEach(en => {
+              en.el.style.left = `${en.startLeft + d.dx}px`;
+              en.el.style.top = `${en.startTop + d.dy}px`;
+            });
+          } else {
+            const newLeft = Math.max(0, Math.min(rect.width - startWidth, startLeft + dx));
+            const newTop = Math.max(0, Math.min(rect.height - startHeight, startTop + dy));
+            zone.style.left = `${newLeft}px`; zone.style.top = `${newTop}px`;
+          }
         } else if (isResizing) {
-          let newWidth = Math.max(30, Math.min(rect.width - startLeft, startWidth + dx));
-          let newHeight = Math.max(30, Math.min(rect.height - startTop, startHeight + dy));
+          const newWidth = Math.max(30, Math.min(rect.width - startLeft, startWidth + dx));
+          const newHeight = Math.max(30, Math.min(rect.height - startTop, startHeight + dy));
           zone.style.width = `${newWidth}px`; zone.style.height = `${newHeight}px`;
         }
       };
 
-      const onMouseUp = () => {
+      const onMouseUp = (e) => {
         if (!isDragging && !isResizing) return;
-        isDragging = false; isResizing = false;
+        const wasDragging = isDragging, wasResizing = isResizing, wasGroup = isGroupDrag;
+        const finalDx = e.clientX - startX;
+        const finalDy = e.clientY - startY;
+        const entries = groupEntries;
+        isDragging = false; isResizing = false; isGroupDrag = false;
         zone.classList.remove('dragging');
+        entries.forEach(en => en.el.classList.remove('dragging'));
+        groupEntries = [];
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
-        
+        if (!rect) rect = overlay.getBoundingClientRect();
+
+        // A press without movement is a plain click: do NOT re-render, so the
+        // `click` listener selects / Shift-toggles the zone normally.
+        if (wasDragging && Math.abs(finalDx) < 1 && Math.abs(finalDy) < 1) return;
+
+        if (wasDragging && rect.width && rect.height) {
+          // The trailing synthetic `click` after a real drag must not collapse a
+          // group selection back to the one zone under the cursor.
+          this._zoneDragEndedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+          const isGroup = wasGroup && entries.length > 1;
+          const d = isGroup
+            ? clampGroupDelta(finalDx, finalDy, entries)
+            : {
+                dx: Math.max(-startLeft, Math.min(rect.width - startWidth - startLeft, finalDx)),
+                dy: Math.max(-startTop, Math.min(rect.height - startHeight - startTop, finalDy))
+              };
+          const dxPercent = d.dx / rect.width * 100;
+          const dyPercent = d.dy / rect.height * 100;
+
+          // Each zone starts from its OWN frozen mousedown percentages and gets
+          // the SAME shared delta, rounded exactly once here -> group offsets
+          // stay identical and no rounding drift accumulates.
+          const targets = isGroup
+            ? entries.map(en => ({
+                id: en.id,
+                x: round1(en.startXPercent + dxPercent),
+                y: round1(en.startYPercent + dyPercent)
+              }))
+            : [{
+                id: zone.dataset.zoneId,
+                x: round1(startXPercent + dxPercent),
+                y: round1(startYPercent + dyPercent)
+              }];
+          targets.forEach(t => {
+            const zd = this.priceEditorZones.find(z => z.id === t.id);
+            if (zd) { zd.x_percent = t.x; zd.y_percent = t.y; }
+          });
+
+          this.markDirty();
+          this.syncCurrentImageZones();
+          this.renderPriceZoneList();
+          // Re-render so zones snap back to their percentage positions. The
+          // selection (selectedZoneIds) is untouched -> the group stays selected.
+          this.renderZoneOverlay();
+          return;
+        }
+
+        // Single-zone RESIZE (unchanged): final px rect -> %.
         const zr = zone.getBoundingClientRect();
-        const zoneId = zone.dataset.zoneId;
-        const zoneData = this.priceEditorZones.find(z => z.id === zoneId);
-        if (zoneData) {
+        const zoneData = this.priceEditorZones.find(z => z.id === zone.dataset.zoneId);
+        if (zoneData && rect.width && rect.height) {
           zoneData.x_percent = Math.round((zr.left - rect.left) / rect.width * 1000) / 10;
           zoneData.y_percent = Math.round((zr.top - rect.top) / rect.height * 1000) / 10;
           zoneData.w_percent = Math.round(zr.width / rect.width * 1000) / 10;
           zoneData.h_percent = Math.round(zr.height / rect.height * 1000) / 10;
+          if (wasResizing) {
+            this.markDirty();
+            this.syncCurrentImageZones();
+          }
           this.renderPriceZoneList();
-          // Re-render so zones snap back to their percentage positions (a live
-          // px value would drift if the container is later resized).
           this.renderZoneOverlay();
         }
       };
@@ -1230,25 +1833,79 @@ setPriceEditorMode(mode) {
           e.stopPropagation();
           return;
         }
+        // Shift / Ctrl / Cmd = multi-selection toggle only (done by `click`):
+        // no drag/resize starts from a modified press.
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        rect = overlay.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         const handle = zone.querySelector('.zone-resize-handle');
         isResizing = e.target === handle;
         isDragging = !isResizing;
-        zone.classList.add('dragging');
         startX = e.clientX; startY = e.clientY;
         const zr = zone.getBoundingClientRect();
         startLeft = zr.left - rect.left;
         startTop = zr.top - rect.top;
         startWidth = zr.width; startHeight = zr.height;
+
+        const zoneId = zone.dataset.zoneId;
+        const zoneData = this.priceEditorZones.find(z => z.id === zoneId);
+        startXPercent = Number(zoneData && zoneData.x_percent) || 0;
+        startYPercent = Number(zoneData && zoneData.y_percent) || 0;
+
+        isGroupDrag = false;
+        groupEntries = [];
+        if (isDragging) {
+          if (this.isZoneSelected(zoneId)) {
+            const selectedIds = this.getSelectedZoneIds();
+            if (selectedIds.length > 1) {
+              // Pressed zone is part of a multi-selection -> drag the whole group.
+              const elById = new Map();
+              overlay.querySelectorAll('.price-zone').forEach(el => elById.set(el.dataset.zoneId, el));
+              selectedIds.forEach(id => {
+                const el = elById.get(id);
+                const zd = this.priceEditorZones.find(z => z.id === id);
+                if (!el || !zd) return;
+                const er = el.getBoundingClientRect();
+                el.classList.add('dragging');
+                groupEntries.push({
+                  id,
+                  el,
+                  startLeft: er.left - rect.left,
+                  startTop: er.top - rect.top,
+                  startRight: er.right - rect.left,
+                  startBottom: er.bottom - rect.top,
+                  startXPercent: Number(zd.x_percent) || 0,
+                  startYPercent: Number(zd.y_percent) || 0
+                });
+              });
+              isGroupDrag = groupEntries.length > 1;
+            }
+          } else {
+            // Plain press on an unselected zone collapses the selection to it;
+            // the normal single-zone drag then continues. Resize keeps selection.
+            this.selectZone(zoneId);
+          }
+        }
+        zone.classList.add('dragging');
         // Attach global listeners ONLY when dragging starts
         document.addEventListener('mousemove', onMouseMove);
         document.addEventListener('mouseup', onMouseUp);
         e.preventDefault(); e.stopPropagation();
       };
 
-zone.addEventListener('mousedown', onMouseDown);
+      zone.addEventListener('mousedown', onMouseDown);
       zone.addEventListener('click', (e) => {
-        if (!isDragging && !isResizing) this.selectZone(zone.dataset.zoneId);
         e.stopPropagation();
+        // Ignore the synthetic click that follows the end of a real drag.
+        const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        if (this._zoneDragEndedAt && (now - this._zoneDragEndedAt) < 200) return;
+        if (!isDragging && !isResizing) {
+          this.selectZone(zone.dataset.zoneId, { additive: e.shiftKey || e.ctrlKey || e.metaKey });
+        }
       });
       // Double-click to edit text in PRICE mode
       zone.addEventListener('dblclick', (e) => {
@@ -1310,7 +1967,7 @@ zone.addEventListener('mousedown', onMouseDown);
       zone.addEventListener('click', (e) => {
         if (this.priceEditorMode === 'price') {
           e.stopPropagation();
-          this.selectZone(zone.dataset.zoneId);
+          this.selectZone(zone.dataset.zoneId, { additive: e.shiftKey || e.ctrlKey || e.metaKey });
         }
       });
       // Double-click to edit text in PRICE mode
@@ -1334,7 +1991,7 @@ zone.addEventListener('mousedown', onMouseDown);
     
     // Replace content with input field
     contentEl.innerHTML = `
-      <input type="text" class="zone-text-edit w-full px-2 py-1 bg-white/10 border border-accent/50 rounded text-black text-center text-sm focus:outline-none focus:border-accent" value="${currentText}" style="font-size: 20px; font-weight: ${zone.bold === false ? 400 : 800}; color: #000000;">
+      <input type="text" class="zone-text-edit w-full px-2 py-1 bg-white/10 border border-accent/50 rounded text-black text-center text-sm focus:outline-none focus:border-accent" value="${currentText}" style="font-size: 20px; font-weight: ${zone.bold === false ? 400 : 900}; color: #000000;">
     `;
 
     const input = contentEl.querySelector('.zone-text-edit');
@@ -1364,7 +2021,11 @@ zone.addEventListener('mousedown', onMouseDown);
 
   deletePriceZone(zoneId) {
     this.priceEditorZones = this.priceEditorZones.filter(z => z.id !== zoneId);
+    if (this.selectedZoneIds instanceof Set) this.selectedZoneIds.delete(zoneId);
     if (this.selectedZoneId === zoneId) this.selectedZoneId = null;
+    // Drops stale ids and falls back to another selected zone as the active one;
+    // refreshSelectionUI() inside also updates the "Выбрано: N / M" counter.
+    this.pruneZoneSelection();
     this.renderPriceZoneList();
     this.renderZoneOverlay();
   }
@@ -1405,7 +2066,7 @@ zone.addEventListener('mousedown', onMouseDown);
     const round1 = (v) => Math.round(v * 10) / 10;
 
     const copy = {
-      ...src, // copies text / fontSize / fontFamily / color / textShadow / bold / backgroundColor
+      ...src, // copies text / fontSize / fontFamily / color / textShadow / bold / backgroundColor / textStyle
       id: `zone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       x_percent: round1(newX),
       y_percent: round1(clamp(newY, 0, maxY)),
@@ -1418,12 +2079,192 @@ zone.addEventListener('mousedown', onMouseDown);
     this.priceEditorZones.splice(srcIndex + 1, 0, copy);
 
     this.selectedZoneId = copy.id;
+    this.selectedZoneIds = new Set([copy.id]);
     this.markDirty();
     this.renderPriceZoneList();
     this.renderZoneOverlay();
 
-    // Keep the style controls (toolbar + sidebar) in sync with the new zone.
+    // Keep the sidebar style controls in sync with the new zone.
     this.selectZone(copy.id);
+  }
+
+  // ============ PAGE MARKUP COPY / PASTE (zones only, no KV save) ============
+
+  /**
+   * Return the stored markup clipboard ({ zones: [...] }) or null. The in-memory
+   * copy is preferred; localStorage is the fallback so the layout can be pasted
+   * after a reload or from another tab. Corrupt/legacy data is ignored safely.
+   */
+  getPriceClipboard() {
+    if (this.priceClipboard && Array.isArray(this.priceClipboard.zones)) return this.priceClipboard;
+    try {
+      const raw = localStorage.getItem(PRICE_CLIPBOARD_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.zones)) {
+          this.priceClipboard = parsed;
+          return parsed;
+        }
+      }
+    } catch (e) { /* ignore unreadable / corrupt clipboard */ }
+    return null;
+  }
+
+  /**
+   * "Скопировать разметку": snapshot ALL zones of the page currently open in the
+   * price editor (position, size, fontSize, fontFamily, color, backgroundColor,
+   * textShadow, bold, textStyle and any extra fields) into the clipboard.
+   * Nothing is written to the config / KV.
+   */
+  copyCurrentPageMarkup() {
+    if (!this.priceEditorZones || this.priceEditorZones.length === 0) {
+      this.showToast('На этой странице нет ценников для копирования', 'info');
+      return;
+    }
+    const zones = JSON.parse(JSON.stringify(this.priceEditorZones));
+    const payload = {
+      version: 1,
+      copiedAt: Date.now(),
+      source: this.currentPriceImage ? { ...this.currentPriceImage } : null,
+      zones
+    };
+    this.priceClipboard = payload;
+    try { localStorage.setItem(PRICE_CLIPBOARD_KEY, JSON.stringify(payload)); } catch (e) { /* storage unavailable - memory copy still works */ }
+    this.showToast(`Разметка скопирована: ${zones.length} ценник(ов)`, 'success');
+  }
+
+  /**
+   * "Вставить разметку": clone the copied zones with brand new unique ids and
+   * apply them to the page currently open in the price editor. If the target page
+   * already has zones, the user chooses "Заменить" or "Добавить" via the confirm
+   * modal. The editor + in-memory page data (priceZones / prices) are updated
+   * immediately, but KV is NOT written here - only the regular Save button
+   * (savePrices -> saveConfig) persists the result.
+   */
+  pastePageMarkup() {
+    const payload = this.getPriceClipboard();
+    if (!payload || !Array.isArray(payload.zones) || payload.zones.length === 0) {
+      this.showToast('Буфер разметки пуст — сначала скопируйте разметку страницы', 'info');
+      return;
+    }
+    const clones = payload.zones
+      .filter(z => z && typeof z === 'object')
+      .map(z => {
+        const copy = JSON.parse(JSON.stringify(z));
+        copy.id = `zone-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        return copy;
+      });
+    if (clones.length === 0) {
+      this.showToast('В буфере нет корректных зон', 'info');
+      return;
+    }
+
+    if (this.priceEditorZones.length > 0) {
+      this.showConfirmChoice(
+        'Вставить разметку',
+        `На странице уже есть ценники (${this.priceEditorZones.length}). Заменить их скопированными (${clones.length}) или добавить к существующим?`,
+        {
+          confirmLabel: `Заменить (${clones.length})`,
+          altLabel: `Добавить (${clones.length})`,
+          onConfirm: () => this.applyPastedZones(clones, 'replace'),
+          onAlt: () => this.applyPastedZones(clones, 'append')
+        }
+      );
+      return;
+    }
+    this.applyPastedZones(clones, 'replace');
+  }
+
+  /**
+   * Apply cloned zones to the editor state. mode: 'replace' | 'append'.
+   * Updates the in-memory config page (priceZones + legacy prices[]) via
+   * syncCurrentImageZones(), redraws the list/overlay and marks the config dirty.
+   * Never calls saveConfig() - persistence is explicit (Save button).
+   */
+  applyPastedZones(clones, mode) {
+    if (!Array.isArray(clones) || clones.length === 0) return;
+    this.priceEditorZones = mode === 'append'
+      ? [...this.priceEditorZones, ...clones]
+      : [...clones];
+    // A pasted layout starts with no selection (counter -> 0 / N).
+    this.selectedZoneIds = new Set();
+    this.selectedZoneId = null;
+    this.markDirty();
+    this.syncCurrentImageZones();
+    this.renderPriceZoneList();
+    this.renderZoneOverlay();
+    this.showToast(
+      `Вставлено ценников: ${clones.length} (${mode === 'append' ? 'добавлено' : 'замена'}). Нажмите Save, чтобы сохранить в KV.`,
+      'success'
+    );
+  }
+
+  // ============ BULK STYLE FOR ALL ZONES OF THE PAGE ============
+
+  updatePriceBulkCount() {
+    const el = document.getElementById('price-bulk-count');
+    if (!el) return;
+    const n = Array.isArray(this.priceEditorZones) ? this.priceEditorZones.length : 0;
+    el.textContent = `Ценников: ${n}`;
+  }
+
+  // Reset bulk controls to "не менять" / unchecked when the editor opens.
+  resetPriceBulkControls() {
+    const styleEl = document.querySelector('.js-price-bulk-style');
+    if (styleEl) styleEl.value = '';
+    const sizeEl = document.querySelector('.js-price-bulk-font-size');
+    if (sizeEl) sizeEl.value = '';
+    const boldEl = document.querySelector('.js-price-bulk-bold');
+    if (boldEl) boldEl.value = '';
+    document.querySelectorAll('.js-price-bulk-color-enabled').forEach(cb => { cb.checked = false; });
+    document.querySelectorAll('.js-price-bulk-color').forEach(inp => { inp.disabled = true; });
+  }
+
+  /**
+   * Apply the selected bulk parameters (textStyle / fontSize / color / bold) to
+   * EVERY zone of the current page. Any parameter left at "— не менять —" is
+   * skipped, so e.g. only the style or only the size can be changed. Uses the
+   * same zone fields as single-zone editing, so Save / client rendering / admin
+   * preview behave identically.
+   */
+  applyBulkStyleToAllZones() {
+    if (!this.priceEditorZones || this.priceEditorZones.length === 0) {
+      this.showToast('На странице нет ценников', 'info');
+      return;
+    }
+    const styleEl = document.querySelector('.js-price-bulk-style');
+    const sizeEl = document.querySelector('.js-price-bulk-font-size');
+    const colorEnabledEl = document.querySelector('.js-price-bulk-color-enabled');
+    const colorEl = document.querySelector('.js-price-bulk-color');
+    const boldEl = document.querySelector('.js-price-bulk-bold');
+
+    const styleVal = styleEl ? styleEl.value : '';
+    const sizeVal = sizeEl ? sizeEl.value : '';
+    const colorOn = !!(colorEnabledEl && colorEnabledEl.checked);
+    const colorVal = colorEl ? colorEl.value : '';
+    const boldVal = boldEl ? boldEl.value : '';
+
+    if (!styleVal && !sizeVal && !colorOn && !boldVal) {
+      this.showToast('Выберите хотя бы один параметр (стиль, размер, цвет или жирность)', 'info');
+      return;
+    }
+
+    this.priceEditorZones.forEach(zone => {
+      if (styleVal) zone.textStyle = styleVal;
+      if (sizeVal) zone.fontSize = Number(sizeVal);
+      if (colorOn && colorVal) zone.color = colorVal;
+      if (boldVal === 'bold') zone.bold = true;
+      else if (boldVal === 'regular') zone.bold = false;
+    });
+
+    this.markDirty();
+    this.renderPriceZoneList();
+    this.renderZoneOverlay();
+    // Refresh the sidebar controls for the ACTIVE zone WITHOUT collapsing the
+    // multi-selection (selectZone() would reset it to a single zone).
+    this.refreshSelectionUI();
+    if (this.selectedZoneId) this.refreshSidebarControls();
+    this.showToast(`Параметры применены ко всем ценникам: ${this.priceEditorZones.length}`, 'success');
   }
 
   closePriceEditor() {
@@ -1450,47 +2291,83 @@ zone.addEventListener('mousedown', onMouseDown);
     this.priceEditorZones = [];
     this.priceEditorMode = 'place';
     this.selectedZoneId = null;
+    this.selectedZoneIds = new Set();
+    this._zoneDragEndedAt = 0;
     this.priceEditorCleanup = null;
+    this.updateSelectionCount();
+  }
+
+  /**
+   * Build the clean zone array to persist: plain objects (no circular refs) with
+   * clamped coordinates so every zone stays fully inside the image area
+   * (x: 0..100-w, y: 0..100-h, w/h: 0..100). In PRICE mode zones without text are
+   * dropped; in PLACE mode every zone is kept - exactly as before.
+   */
+  buildZonesForSave() {
+    const clamp = (v, min, max) => Math.min(Math.max(Number(v) || 0, min), max);
+    const clampZone = (z) => {
+      const w = clamp(z.w_percent, 0, 100);
+      const h = clamp(z.h_percent, 0, 100);
+      return {
+        id: z.id,
+        x_percent: clamp(z.x_percent, 0, 100 - w),
+        y_percent: clamp(z.y_percent, 0, 100 - h),
+        w_percent: w,
+        h_percent: h,
+        text: z.text,
+        fontSize: z.fontSize,
+        fontFamily: z.fontFamily,
+        color: z.color,
+        backgroundColor: z.backgroundColor,
+        textShadow: z.textShadow,
+        bold: z.bold,
+        textStyle: z.textStyle
+      };
+    };
+    const zones = (this.priceEditorZones || []).map(clampZone);
+    return this.priceEditorMode === 'place'
+      ? zones
+      : zones.filter(z => z.text && z.text.trim());
+  }
+
+  /**
+   * Mirror the current editor zones into the in-memory page object of the page
+   * being edited: `image.priceZones` + legacy `image.prices[]` (same conversion
+   * as savePrices). Used by "Вставить разметку" so the working config reflects
+   * the pasted layout immediately. Does NOT call saveConfig() (no KV write).
+   */
+  syncCurrentImageZones() {
+    if (!this.currentPriceImage || !this.config) return;
+    const section = this.config.sections.find(s => s.id === this.currentPriceImage.sectionId);
+    const image = section?.images?.find(i => i && i.id === this.currentPriceImage.imageId);
+    if (!image) return;
+    const zonesToSave = this.buildZonesForSave();
+    image.priceZones = zonesToSave;
+    // Sync to legacy `prices` format for menu page compatibility
+    image.prices = zonesToSave
+      .filter(z => z.text && z.text.trim())
+      .map(z => ({
+        id: z.id,
+        price: z.text,
+        x_percent: z.x_percent,
+        y_percent: z.y_percent
+      }));
   }
 
   async savePrices() {
     if (!this.currentPriceImage) return;
     try {
       const section = this.config.sections.find(s => s.id === this.currentPriceImage.sectionId);
-      const image = section?.images?.find(i => i.id === this.currentPriceImage.imageId);
-        if (section && image) {
-          // Clamp zone coordinates: keep every zone fully inside the image area.
-          // x: 0..100-w, y: 0..100-h (also guards against w/h outside 0..100).
-          const clamp = (v, min, max) => Math.min(Math.max(Number(v) || 0, min), max);
-          const clampZone = (z) => {
-            const w = clamp(z.w_percent, 0, 100);
-            const h = clamp(z.h_percent, 0, 100);
-            return {
-              id: z.id,
-              x_percent: clamp(z.x_percent, 0, 100 - w),
-              y_percent: clamp(z.y_percent, 0, 100 - h),
-              w_percent: w,
-              h_percent: h,
-              text: z.text,
-              fontSize: z.fontSize,
-              fontFamily: z.fontFamily,
-              color: z.color,
-              backgroundColor: z.backgroundColor,
-              textShadow: z.textShadow,
-              bold: z.bold
-            };
-          };
-          // Create clean zone data without any circular references (+ clamped coords)
-          const zonesToSave = this.priceEditorZones.map(clampZone);
-        
-        if (this.priceEditorMode === 'place') {
-          image.priceZones = zonesToSave;
-        } else {
-          image.priceZones = zonesToSave.filter(z => z.text && z.text.trim());
-        }
-        
+      const image = section?.images?.find(i => i && i.id === this.currentPriceImage.imageId);
+      if (section && image) {
+        // Save zones into THIS page object only (found by its stable id), so a
+        // hidden page keeps its prices and the other pages are never touched.
+        // `hidden`, `alt`, `src` and any extra fields stay exactly as they are.
+        const zonesToSave = this.buildZonesForSave();
+        image.priceZones = zonesToSave;
+
         // Sync to legacy `prices` format for menu page compatibility
-        image.prices = image.priceZones
+        image.prices = zonesToSave
           .filter(z => z.text && z.text.trim())
           .map(z => ({
             id: z.id,
@@ -1498,7 +2375,11 @@ zone.addEventListener('mousedown', onMouseDown);
             x_percent: z.x_percent,
             y_percent: z.y_percent
           }));
-        
+
+        // Visibility is a property of the page, NOT of its prices: editing the
+        // price tags of a page must never bring a hidden page back for guests.
+        if (typeof image.hidden !== 'boolean') image.hidden = false;
+
         await this.saveConfig();
         this.closePriceEditor();
         this.renderImagesTab();
@@ -1511,8 +2392,43 @@ zone.addEventListener('mousedown', onMouseDown);
   }
 
   // ============ UI HELPERS ============
-  showConfirm(title, message, callback) { this.confirmCallback = callback; document.getElementById('confirm-title').textContent = title; document.getElementById('confirm-message').textContent = message; document.getElementById('confirm-modal').classList.remove('hidden'); document.getElementById('confirm-modal').classList.add('flex'); }
-  hideConfirm() { this.confirmCallback = null; document.getElementById('confirm-modal').classList.add('hidden'); document.getElementById('confirm-modal').classList.remove('flex'); }
+  showConfirm(title, message, callback) {
+    this.showConfirmChoice(title, message, { onConfirm: callback });
+  }
+  /**
+   * Confirm modal with an optional second action button (#confirm-alt).
+   * Primary (OK) → onConfirm, Alt → onAlt, Cancel/backdrop/Esc → nothing.
+   * Without altLabel it behaves exactly like the classic single-button confirm.
+   */
+  showConfirmChoice(title, message, { confirmLabel = 'Confirm', altLabel = '', onConfirm = null, onAlt = null } = {}) {
+    this.confirmCallback = typeof onConfirm === 'function' ? onConfirm : null;
+    this.confirmAltCallback = (altLabel && typeof onAlt === 'function') ? onAlt : null;
+    const okBtn = document.getElementById('confirm-ok');
+    const altBtn = document.getElementById('confirm-alt');
+    const cancelBtn = document.getElementById('confirm-cancel');
+    document.getElementById('confirm-title').textContent = title;
+    document.getElementById('confirm-message').textContent = message;
+    if (cancelBtn) cancelBtn.textContent = 'Cancel';
+    if (okBtn) okBtn.textContent = confirmLabel || 'Confirm';
+    if (altBtn) {
+      if (this.confirmAltCallback) {
+        altBtn.textContent = altLabel;
+        altBtn.classList.remove('hidden');
+      } else {
+        altBtn.classList.add('hidden');
+      }
+    }
+    document.getElementById('confirm-modal').classList.remove('hidden');
+    document.getElementById('confirm-modal').classList.add('flex');
+  }
+  hideConfirm() {
+    this.confirmCallback = null;
+    this.confirmAltCallback = null;
+    const altBtn = document.getElementById('confirm-alt');
+    if (altBtn) altBtn.classList.add('hidden');
+    document.getElementById('confirm-modal').classList.add('hidden');
+    document.getElementById('confirm-modal').classList.remove('flex');
+  }
   showToast(message, type = 'info') { const container = document.getElementById('toast-container'); const toast = document.createElement('div'); const colors = { success: 'bg-green-600', error: 'bg-red-600', info: 'bg-blue-600' }; toast.className = `px-4 py-3 rounded-lg shadow-lg ${colors[type] || colors.info} text-white animate-slide-in`; toast.textContent = message; container.appendChild(toast); setTimeout(() => { toast.classList.add('animate-fade-out'); setTimeout(() => toast.remove(), 300); }, 3000); }
   /**
    * Convert a stored pixel font size into container-query width units (cqw) so the

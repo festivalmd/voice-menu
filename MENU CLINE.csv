@@ -1,0 +1,133 @@
+﻿Column1;Column2;Column3;Column4;Column5;Column6;Column7
+Раздел;Категория;Подкатегория;Позиция;Описание / Состав;Выход / Объём;Цена
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Asorti din fructe / Фруктовое ассорти;ananas, struguri, mere, kiwi, portocale sau fructe de sezon;1/1400;300
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Antipasti / Антипасти;Prosciutto, salam Napoli, servelat cu nuci;1/300;300
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Asorti din legume cu brânză Feta / Ассорти из свежих овощей с сыром Фета;roșii, castraveți, ardei gras, ceapă verde, brânză Feta;1/500;150
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Platou din cașcaval / Сырная тарелка;Dorblu, Camembert, Edammer, Parmegiano, struguri, miere;1/200/200;250
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Asorti din murături / Ассорти солений;;1/500;150
+Кухня;GUSTĂRI RECI / ХОЛОДНЫЕ ЗАКУСКИ;;Somon cu unt și toasturi / Семга малосольная с сливочным маслом и тостами;;1/100/50/50;200
+Кухня;SALATE / САЛАТЫ;;Salată Cezar / Салат Цезарь;roșii, piept de pui, ouă de prepeliță, cherry, mix salat;1/320;145
+Кухня;SALATE / САЛАТЫ;;Salată Grecească / Салат Греческий;roșii, castraveți, ardei gras, brânza Feta, masline;1/320;100
+Кухня;SALATE / САЛАТЫ;;Salată cu carne de vițel cu cașcaval / Салат из телятины с сыром;carne de vițel, champignos, castraveți marinați, pras, cascaval, maioneză;1/250;120
+Кухня;SALATE / САЛАТЫ;;Salată Marseille / Салат Марсель;carne de vițel, roșii, castraveți, ardei gras, cascaval, ulei din olive;1/250;120
+Кухня;LA BERE / К ПИВУ (стр. 3);;Fistic / Фисташка;;60;90
+Кухня;LA BERE / К ПИВУ (стр. 3);;Platou la bere / Пивная тарелка;cîrnăciori vînătorești, suluguni, nachos, pretzel;250;160
+Кухня;GUSTĂRI CALDE / ГОРЯЧИЕ ЗАКУСКИ;;Clatite cu carne de pui cu sos / Крэп с куриным мясом под сливочным соусом;clatite, file de pui, champignon, sos, parmigiano;1/300;150
+Кухня;SANDWICH / СЭНДВИЧИ;;Club sandwich cu somon / Сэндвич с сёмгой;somon, salată verde, maioneză, tost, castraveți, cartofi pai;1/250/100;160
+Кухня;SANDWICH / СЭНДВИЧИ;;Club sandwich cu file de pui / Сэндвич с филе куриным;file de pui, roșii, salata verde, maioneză, cașcaval, tost, cartofi pai;1/250/100;150
+Кухня;GRILL-MENU / ГРИЛЬ-МЕНЮ;;Frigărui de pui / Шашлык куриный;file de pui;1/220;140
+Кухня;GRILL-MENU / ГРИЛЬ-МЕНЮ;;Frigărui de porc / Шашлык свиной;carne de porc, legume la grătar;1/220;170
+Кухня;GRILL-MENU / ГРИЛЬ-МЕНЮ;;Asorti de frigărui / Ассорти из шашлыков;file de pui, carne de porc, aripioare de pui, legume la grătar;1/430/330/400/450;750
+Кухня;GARNITURA / ГАРНИРЫ;;Cartofi ca acasă cu champignon / Картофель по-домашнему с шампиньонами;cartofi, champignon, ceapa, usturoi;1/250;60
+Кухня;GARNITURA / ГАРНИРЫ;;Cartofi Pai cu sos / Картофель Фри с соусом;;1/150;50
+Кухня;GARNITURA / ГАРНИРЫ;;Cartofi Wedges cu sos / Картофельные дольки Wedges с соусом;;1/150;50
+Кухня;GARNITURA / ГАРНИРЫ;;Legume la grătar / Овощи на гриле;roșii, vânătă, dovlecei, ardei gras, champignons;1/300;100
+Кухня;DESERTE / ДЕСЕРТЫ;;Cheesecake classic / Чизкейк классический;;1/150;100
+Кухня;DESERTE / ДЕСЕРТЫ;;Înghețata cu fructe / Мороженное с фруктами;;1/180;75
+Кухня;DESERTE / ДЕСЕРТЫ;;Înghețata cu toping / Мороженное с топингами;ciocalată, miere, gem;1/150/30;75
+Кухня;DESERTE / ДЕСЕРТЫ;;TORT „Smetannik” / ТОРТ „Сметанник”;предварительный заказ;1/1100;500
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Healthy sex on the beach;Cocktail fără alcool pe bază de suc de portocală și sirop;1/340;95
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Ice tea;Cocktail fără alcool pe bază de ceai de fructe, sirop din zahăr și suc de lămâie;1/430;95
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Lemonade Passion Fruit Basil;Cocktail fără alcool pe bază de piure passion fruit, sirop basil și apă carbogazificată;1/200;95
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Lemonade Raspberry Basil;Cocktail fără alcool pe baza de piure raspberry, sirop basil și apă carbogazificată;1/200;90
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Mangonade;Cocktail fără alcool pe baza de piure mango și apă carbogazificată;1/200;95
+Коктейльная карта;NON ALCOHOLIC DRINKS;;Mojito for driver;Cocktail fara alcool pe baza de portocala, lamaie, laim, frunza de menta, sirop si energizant;1/430;95
+Коктейльная карта;EXTREME DRINKS;;TEQUILA BOOM;Sauza silver, Sprite, Sirop Grenadine;;150
+Коктейльная карта;EXTREME DRINKS;;TURBO SAMBUCA;Sambuca, Absinthe, Tonic, suc de lamiie;;150
+Коктейльная карта;EXTREME DRINKS;;HODULI;Sambuca, Absinthe, De Kuyper Pisang, Tequila;;150
+Коктейльная карта;EXTREME DRINKS;;HIROSIMA;Sambuca, Absinthe, Bailey's;;150
+Коктейльная карта;EXTREME DRINKS;;BANDITOS;Kahlua, Sauza silver, suc de lime sau portocala;;150
+Коктейльная карта;MIX DRINKS;;Aperol Spritz;Cocktail proaspăt și plăcut pe bază de bitter aperol, vin spumant uscat și apă carbogazoasă;1/430;135
+Коктейльная карта;MIX DRINKS;;Hugo;Cocktail răcoritor pe bază de lichior floral Elderflower și vin spumant;1/430;135
+Коктейльная карта;MIX DRINKS;;Espresso Martini;Cocktail delicios cu o doză puternică de alcool și cofeină, cu un finisaj modern, cu o spumă ușoară de lapte îndulcit;1/125;135
+Коктейльная карта;MIX DRINKS;;Daiquiri;Cocktail dulce-acriu pe baza de rom Bacardi si lichior din coaja de portocala si fresh de laim;1/270;135
+Коктейльная карта;MIX DRINKS;;Mojito;Cocktail racoritor pe baza de rom Bacardi, laim, sirop si frunza de menta. A devenit popular in Cuba in anii 1980. Cocktail iubit a lui Ernest Hemingway si Fidel Castro.;1/430;135
+Коктейльная карта;MIX DRINKS;;Margarita Mango;Cocktail dulce-acriu pe baza de tequila Sauza și lichior din piure de mango și fresh de laim;1/270;135
+Коктейльная карта;MIX DRINKS;;PornStar Martini;Cocktail memorabil cu gust exotic pe baza de vodka, piure passion fruit cu vin spumant brut separat;1/175;139
+Коктейльная карта;MIX DRINKS;;Negroni;Cocktail italian, ce aduce împreună o parte vermut roșu, o parte gin și o parte Campari cu decor de portocale;янв.90;139
+Коктейльная карта;MIX DRINKS;;Clover Club;Cocktail dulce pe bază de gin cu adaos de zmeură și albuș de ou;1/130;139
+Коктейльная карта;MIX DRINKS;;Aviator;Cocktail delicat, floral, pe baza de gin, sirop Lavanda și albuș de ou;1/125;139
+Коктейльная карта;MIX DRINKS;;Tiffany;Cocktail proaspăt și plăcut pe baza de gin Beefeater și suc ananas;1/210;139
+Коктейльная карта;MIX DRINKS;;Mai Tai;Cocktail alcoolic cu gust dulce-acriu pe bază de rom Bacardi, lichior din coaja de portocală, sirop de migdale și suc de portocală;1/250;139
+Коктейльная карта;MIX DRINKS;;Gin Tonic;Cocktail răcoritor cu gust amarau pe bază de gin Beefeater si Tonic;1/250;139
+Коктейльная карта;MIX DRINKS;;Elderflower;Cocktail memorabil cu gust floral pe baza de gin Beefeater și lichior Elderflower;1/180;139
+Коктейльная карта;MIX DRINKS;;White Russian;Cocktail classic pe baza de vodca, lichior Kahlua si frisca;1/250;139
+Коктейльная карта;MIX DRINKS;;Milk Shake 18+;Cocktail dulce cu gust de căpșună pe baza de Rum Bacardi și lichior Malibu;1/180;139
+Коктейльная карта;MIX DRINKS;;Zombie;Cocktail alcoolic cu aroma picantă de scorțișoară și vișină pe baza de 4 feluri de rum;1/120;139
+Коктейльная карта;MIX DRINKS;;Black Russian;Cocktail classic pe baza de vodca, lichior Kahlua;1/250;139
+Коктейльная карта;MIX DRINKS;;Cuba Libre;Cocktail classic pe baza de rom Bacardi, Coca-Cola si fresh de laim;1/250;139
+Коктейльная карта;MIX DRINKS;;Pina Colada;Cocktail tropic cu gust gingaș pe bază de rom Bacardi, lichior Malibu, sirop, suc ananas și frișca;1/340;139
+Коктейльная карта;MIX DRINKS;;Sex on the Beach;Cocktail tropic pe bază de vodca, lichior Peachtree, suc de portocala și sirop;1/340;139
+Коктейльная карта;MIX DRINKS;;Cherry Whiskey Sour;Cocktail alcoolic cu gust acrișor pe baza de whiskey, lemon fresh, cherry sirop;1/135;139
+Коктейльная карта;MIX DRINKS;;Long Island Ice Tea;Cocktail alcoolic, cu gust dulce-acriu pe baza de patru feluri de alcool tare, lichior din coaja de portocala, suc de lamiie si Coca-Cola;1/430;185
+Коктейльная карта;MIX DRINKS;;Whiskey Sour;Cocktail alcoolic cu gust acrișor pe baza de whiskey, lemon fresh;1/115;139
+Коктейльная карта;SHOT DRINKS;;Hirosima;Cocktail extreme în straturi conține lichior Sambuca, Absinthe, lichior Bailey's;янв.50;150
+Коктейльная карта;SHOT DRINKS;;Green Mexican;Cocktail în straturi cu gust dulce-acriu fresh de lămâie, lichior Pisang, tequila Sauza;янв.50;100
+Коктейльная карта;SHOT DRINKS;;Orgasm;Cocktail in straturi lichior Kahlua, lichior Amaretto, lichior Bailey's;янв.50;100
+Коктейльная карта;SHOT DRINKS;;B - 52;Cocktail alcoolic tare contine lichior Kahlua, lichior Bailey's si lichior Cointreau;янв.50;100
+Коктейльная карта;SHOT DRINKS;;Crying Skies;Cocktail in straturi cu gust tropic, contine lichior Sambuca si Malibu, rom Bacardi, Blue Curacao si Bailey's;янв.50;100
+Коктейльная карта;SEASON'S DRINKS;;Grog;Cocktail alcoolic fierbinte pe baza de suc de mere, rom Bacardi si condimente;;100
+Алкогольная карта;WHISKEY / ВИСКИ;SCOTCH;Chivas Regal 12 y.o.;;40ml / 1L;170 / 4250
+Алкогольная карта;WHISKEY / ВИСКИ;SCOTCH;Johnnie Walker Red Label;;40ml / 1L;75 / 1875
+Алкогольная карта;WHISKEY / ВИСКИ;SCOTCH;Macallan 12 y.o.;;40ml / 0,7L;210 / 3675
+Алкогольная карта;WHISKEY / ВИСКИ;IRISH;Jameson;;40ml / 1L;90 / 2250
+Алкогольная карта;WHISKEY / ВИСКИ;IRISH;Tullamore D.E.W;;40ml / 1L;85 / 2125
+Алкогольная карта;WHISKEY / ВИСКИ;AMERICAN;Jack Daniels Tennessee Whiskey;;40ml / 1L;85 / 2125
+Алкогольная карта;WHISKEY / ВИСКИ;AMERICAN;Jack Daniels Honey;;40ml / 1L;85 / 2125
+Алкогольная карта;RUM / РОМ;;Bacardi;Spiced, Carta neagra, blanca;40ml / 1L;80 / 2000
+Алкогольная карта;TEQUILA / ТЕКИЛА;;Jose Cuervo Silver/ Gold;;40ml / 1L;75 / 1875
+Алкогольная карта;GIN / ДЖИН;;Beefeater;;40ml / 1L;75 / 1875
+Алкогольная карта;DIGESTIVE / ДИЖЕСТИВ / НАСТОЙКА;;Jagermeister;;40ml / 1L;75 / 1875
+Алкогольная карта;DIGESTIVE / ДИЖЕСТИВ / НАСТОЙКА;;Absinthe;;40ml / 0,7L;100 / 1750
+Алкогольная карта;LIQUER / ЛИКЕР;;Malibu;;40ml / 0,7L;75 / 1312
+Алкогольная карта;LIQUER / ЛИКЕР;;Baileys Irish Cream;;40ml / 1L;75 / 1875
+Алкогольная карта;LIQUER / ЛИКЕР;;Sambuca;;40ml / 0,7L;85 / 1487
+Алкогольная карта;LIQUER / ЛИКЕР;;Kahlua;;40ml / 0,7L;75 / 1312
+Алкогольная карта;LIQUER / ЛИКЕР;;De Kuyper asortiment;;40ml;50
+Алкогольная карта;LIQUER / ЛИКЕР;;Monin asortiment;;40ml;50
+Алкогольная карта;VERMOUTH / ВЕРМУТ;;Martini Bianco;;80ml / 1L;115 / 1437
+Алкогольная карта;VERMOUTH / ВЕРМУТ;;Campari;;40ml / 1L;75 / 1875
+Алкогольная карта;VERMOUTH / ВЕРМУТ;;Aperol;;40ml / 1L;75 / 1875
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;MOET & Chandon Imperial Brut;;750 ml;2400
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Martini Asti D.O.C.G.;;750 ml;670
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Bacio de Bolle Fragolino;;750 ml;300
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Apriori;;750 ml;300
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Cricova Crisecco brut;;750 ml;310
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Cricova Lacrima Dulce;;750 ml;310
+Алкогольная карта;VIN SPUMANT / ИГРИСТЫЕ ВИНА;;Crisecco Glera NEW;;750 ml;350
+Алкогольная карта;VIN / ВИНА;Purcari;Chardonnay;;750 ml;400
+Алкогольная карта;VIN / ВИНА;Purcari;Rose;;750 ml;400
+Алкогольная карта;VIN / ВИНА;Purcari;Cabernet Sauvignon;;750 ml;400
+Алкогольная карта;VIN / ВИНА;Purcari;Negru de Purcari;;750 ml;900
+Алкогольная карта;VIN / ВИНА;Purcari;Rosu de Purcari;;750 ml;790
+Алкогольная карта;VIN / ВИНА;Purcari;Alb de Purcari;;750 ml;790
+Алкогольная карта;DIVIN / КОНЬЯК ДИВИН;;Hennessy V.S.O.P;;40ml / 1L;135 / 3375
+Алкогольная карта;DIVIN / КОНЬЯК ДИВИН;;Syurpriznyi 10 y.o.;;40ml / 0,5L;80 / 1000
+Алкогольная карта;DIVIN / КОНЬЯК ДИВИН;;Doina 9 y.o.;;40ml / 0,5L;75 / 937
+Алкогольная карта;DIVIN / КОНЬЯК ДИВИН;;Nistru 8 y.o.;;40ml / 0,5L;70 / 875
+Алкогольная карта;DIVIN / КОНЬЯК ДИВИН;;Câlâras 5 y.o.;;40ml / 0,5L;55 / 687
+Алкогольная карта;VODCA / ВОДКА;;Grey Goose;;40ml / 0,75L;115 / 2156
+Алкогольная карта;VODCA / ВОДКА;;Absolut;;40ml / 1L;75 / 1875
+Алкогольная карта;VODCA / ВОДКА;;Finlandia;;40ml / 0,5L;70 / 875
+Алкогольная карта;VODCA / ВОДКА;;Nemiroff delikat;;40ml / 1L;50 / 1250
+Алкогольная карта;VODCA / ВОДКА;;Hortitsa classic;;40ml / 0,7L;50 / 875
+Пиво и закуски;BERE / ПИВО;;Corona Extra;;330 ml;85
+Пиво и закуски;BERE / ПИВО;;Corona f/a;;330 ml;85
+Пиво и закуски;BERE / ПИВО;;Heineken;;330 ml;80
+Пиво и закуски;LA BERE / К ПИВУ (стр. 15);;Fistic / Фисташка;;60 gr;90
+Пиво и закуски;LA BERE / К ПИВУ (стр. 15);;Platou la bere / Пивная тарелка;cîrnăciori vînătorești, suluguni, bruschete;250 gr;160
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Fresh;portocale, lamiie;200 ml;100
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Tymbark assortment;;250 ml;35
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Borjomi;;500 ml;75
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Bucovina;;500 ml;39
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Cola, Sprite, Tonic;;330 ml;39
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Cola;;1250 ml;150
+Напитки;BĂUTURI RĂCORITOARE / ПРОХЛАДИТЕЛЬНЫЕ НАПИТКИ;;Băutură energizantă Red Bull;;250 ml;85
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Espresso, Americano;;;35
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Cappuccino, Latte;;;45
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Frappe;;;45
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Grog;;;100
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Ceai infuzia assortment;;400 ml;70
+Напитки;BĂUTURI CALDE / ГОРЯЧИЕ НАПИТКИ;;Ciocolata KORONA / Шоколад КОРОНА;;;70
+Кальян и Прочее;HOOKAH / КАЛЬЯН / NARGHILEA;;Premium SEBERO;;;300
+Кальян и Прочее;HOOKAH / КАЛЬЯН / NARGHILEA;;Premium DARKSIDE;;;300

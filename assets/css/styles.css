@@ -877,13 +877,17 @@ body {
   overflow: hidden;
   /* No plate: only the price text is drawn over the image. */
   background: transparent !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  /* Outer zone container is ALWAYS a flex box that strictly centers the digits.
+     `!important` is required so no style/effect class can ever switch this to
+     `display: inline-block` (which would collapse the box and shift the text
+     up-left) or otherwise disturb the centering. */
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
   line-height: 1;
-  text-align: center;
   color: #000000;
-  font-weight: 800;
+  font-weight: 900;
   white-space: nowrap;
   pointer-events: none;
   /* Fluid font size: scales with the image (container) width. Default == 14px
@@ -895,6 +899,79 @@ body {
 .price-tag.dragging {
   z-index: 100;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------------------------------------------------------------------------
+   Per-zone "Style / Effect" (zone.textStyle) - applied ONLY when the zone's
+   textStyle is NOT 'flat'. These classes are added to the guest `.price-tag`
+   (client) and to the admin `.zone-content` (preview), so what the admin sees
+   matches what visitors see 1:1. For non-'flat' styles the JS omits the inline
+   `color` / `text-shadow` so these rules fully own the typography.
+
+   Shared baseline: bold + slight letter-spacing tuned for 20-24px prices.
+   ------------------------------------------------------------------------- */
+.price-style-liquid-gold,
+.price-style-gold-shimmer,
+.price-style-gold-pulse,
+.price-style-club-neon {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+/* Static liquid-gold: metal gradient + soft black drop for readability.
+   The `!important` on the background-* / clip / fill / color / filter props is
+   REQUIRED so they beat the base `.price-tag` rule (`background: transparent
+   !important`, `color: #000000`) and the optional inline `color` / `text-shadow`
+   that JS may still add. The class owns the typography completely. */
+.price-style-liquid-gold {
+  background-image: linear-gradient(180deg, #fff9db 0%, #f5cf60 48%, #b8821e 100%) !important;
+  background-size: 250% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)) !important;
+}
+
+/* Gold-shimmer - base look matches liquid-gold exactly (metal gradient).
+   The shine/flash is driven by applyPriceAnimation() (JS, WAAPI) on `opacity`
+   only - never on color/text-shadow/filter - so the gradient remains visible;
+   the `!important` props beat the base `.price-tag`
+   rule and any inline color/text-shadow the JS may still add. */
+.price-style-gold-shimmer {
+  background-image: linear-gradient(180deg, #fff9db 0%, #f5cf60 48%, #b8821e 100%) !important;
+  background-size: 250% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)) !important;
+}
+
+/* Gold-pulse - base look matches liquid-gold exactly (metal gradient).
+   The breathing is driven by applyPriceAnimation() (JS, WAAPI) on `opacity` +
+   `transform` (scale) only - never on color/text-shadow/filter - so the gradient
+   stays visible; the `!important` props beat the base `.price-tag` rule
+   and any inline color/text-shadow the JS may still add. */
+.price-style-gold-pulse {
+  background-image: linear-gradient(180deg, #fff9db 0%, #f5cf60 48%, #b8821e 100%) !important;
+  background-size: 250% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)) !important;
+}
+
+/* Static club-neon (Розово-сиреневый неон): only the base color + shadow live
+   here. The live flicker is driven by applyPriceAnimation() via WAAPI (see the
+   note above) - never via CSS @keyframes on a container-type element. */
+.price-style-club-neon {
+  color: #ff99cc;
+  text-shadow: 0 0 6px #ff1a8c, 0 0 14px #c026d3, 0 2px 3px #000000;
 }
 
 /* Admin Panel Styles */
@@ -955,6 +1032,132 @@ body {
 .sortable-images .image-item.sortable-chosen {
   transform: scale(1.02);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Guest visibility switch (admin image cards) ----------
+   Each page (image) has its own "Показать / Скрыть для гостей" toggle.
+   A page switched OFF is only DIMMED + badged: it stays selectable,
+   reorderable and editable in the price editor, so its price zones can
+   always be reviewed or fixed before the page is switched back on. */
+.image-item.is-hidden {
+  opacity: 0.55;
+}
+
+.image-item.is-hidden:hover,
+.image-item.is-hidden:focus-within {
+  opacity: 0.85;
+}
+
+/* The badge sits on the thumbnail so a hidden page is recognisable at a glance */
+.page-hidden-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.92);
+  color: #1a1a2e;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.page-visibility-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.page-visibility-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* The real checkbox stays focusable (keyboard / AT) but invisible */
+.page-visibility-toggle input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.page-visibility-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 18px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.85);
+  transition: background 0.18s ease;
+}
+
+.page-visibility-knob {
+  position: absolute;
+  top: 2px;
+  left: 18px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: left 0.18s ease;
+}
+
+/* OFF state: amber track, knob to the left */
+.page-visibility-toggle.is-off .page-visibility-track {
+  background: rgba(245, 158, 11, 0.9);
+}
+
+.page-visibility-toggle.is-off .page-visibility-knob {
+  left: 2px;
+}
+
+/* Keyboard focus ring on the visible track (the input itself is clipped) */
+.page-visibility-toggle input[type="checkbox"]:focus-visible + .page-visibility-track {
+  outline: 2px solid #e94560;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(233, 69, 96, 0.25);
+}
+
+.page-visibility-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-visibility-toggle.is-off .page-visibility-label {
+  color: rgba(245, 158, 11, 0.95);
+  font-weight: 600;
+}
+
+/* The dimmed card must not swallow the sortable drag cursor */
+.image-item.is-hidden .drag-handle {
+  cursor: grab;
 }
 
 /* Upload progress */
@@ -1026,27 +1229,31 @@ button:disabled {
     z-index: 10;
   }
   
-  /* Toolbar responsive */
-  #price-toolbar {
-    padding: 0.5rem 0.75rem !important;
-    gap: 0.5rem !important;
-  }
-  
-  #price-toolbar label,
-  #price-toolbar select,
-  #price-toolbar button {
-    font-size: 0.75rem !important;
-    padding: 0.25rem 0.5rem !important;
-  }
-  
   .color-btn {
     width: 1.5rem !important;
     height: 1.5rem !important;
   }
   
-  /* Sidebar hidden on mobile */
+  /* Right settings panel: on mobile make it a compact bottom block that sits
+     under the image instead of spreading full-width and covering the canvas.
+     No `!important` on `display` here - the sidebar's own `hidden` class plus
+     the inline `display:none` that setPriceEditorModeUI() applies in PLACE mode
+     still control visibility, so PLACE mode keeps it hidden on mobile too. */
+  .price-editor-modal .flex-1.relative.flex {
+    flex-direction: column;
+  }
+
   #price-sidebar {
-    display: none !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 45vh !important;
+    overflow-y: auto !important;
+    box-sizing: border-box !important;
+    padding: 12px !important;
+    flex-shrink: 0 !important;
+    border-left: none !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
   }
   
   /* Modal responsive */
@@ -1087,20 +1294,6 @@ button:disabled {
     position: absolute !important;
   }
   
-  /* Toolbar responsive */
-  #price-toolbar {
-    padding: 0.5rem 0.75rem !important;
-    flex-wrap: wrap !important;
-    gap: 0.5rem !important;
-  }
-  
-  #price-toolbar label,
-  #price-toolbar select,
-  #price-toolbar button {
-    font-size: 0.75rem !important;
-    padding: 0.25rem 0.5rem !important;
-  }
-  
   .color-btn {
     width: 1.5rem !important;
     height: 1.5rem !important;
@@ -1121,26 +1314,93 @@ button:disabled {
     overflow: hidden;
   }
   
-  /* Toolbar responsive */
-  #price-toolbar {
-    padding: 0.5rem 0.75rem !important;
-    gap: 0.5rem !important;
-  }
-  
-  #price-toolbar label,
-  #price-toolbar select,
-  #price-toolbar button {
-    font-size: 0.75rem !important;
-    padding: 0.25rem 0.5rem !important;
-  }
-  
   .color-btn {
     width: 1.5rem !important;
     height: 1.5rem !important;
   }
-  
-  /* Sidebar hidden on mobile */
+}
+
+/* Price Editor layout on narrow screens (tablets + mobile, <= 1024px).
+   The editor body becomes a vertical, independently scrollable column: canvas
+   first, Price Style panel below it (both full-width). The keyboard-nudge hint
+   is hidden on small screens to save vertical space. */
+@media (max-width: 1024px) {
+  /* Editor body container (.price-editor-body / real markup:
+     .price-editor-modal .flex-1.relative.flex): stack canvas + sidebar
+     vertically and let the modal body itself scroll independently. */
+  .price-editor-body,
+  .price-editor-modal .flex-1.relative.flex {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+  }
+
+  /* Canvas / menu-image area (.price-editor-canvas-wrap / .price-editor-stage /
+     real markup: .flex-1.relative wrapper > #price-editor-container): always on
+     top, full width, no grow/shrink, keeping a minimum usable height. */
+  .price-editor-canvas-wrap,
+  .price-editor-stage,
+  .price-editor-modal .flex-1.relative.flex > .flex-1.relative,
+  #price-editor-container {
+    order: 1 !important;
+    width: 100% !important;
+    min-height: 260px !important;
+    flex: 0 0 auto !important;
+    position: relative !important;
+  }
+
+  /* Price Style panel (.price-editor-sidebar / real markup: #price-sidebar):
+     below the canvas, full width, static (in flow) so its fields wrap. */
+  .price-editor-sidebar,
   #price-sidebar {
+    order: 2 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    position: static !important;
+    flex: 0 0 auto !important;
+    padding: 12px !important;
+    box-sizing: border-box !important;
+    border-left: none !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+  }
+
+  /* Tighter vertical spacing between the panel fields */
+  #price-sidebar .space-y-3 > * + *,
+  .price-editor-sidebar .space-y-3 > * + * {
+    margin-top: 0.4rem !important;
+  }
+
+  #price-sidebar .space-y-3 > *,
+  .price-editor-sidebar .space-y-3 > * {
+    margin-bottom: 0;
+  }
+
+  /* Color picker inside Price Style stays compact (no full-width black strip) */
+  #price-sidebar input[type="color"],
+  .price-editor-sidebar input[type="color"] {
+    width: 48px !important;
+    height: 32px !important;
+  }
+
+  /* Text inputs and selects inside Price Style fill the available width */
+  #price-sidebar input[type="text"],
+  #price-sidebar input:not([type="color"]):not([type="checkbox"]):not([type="radio"]),
+  #price-sidebar select,
+  .price-editor-sidebar input[type="text"],
+  .price-editor-sidebar input:not([type="color"]):not([type="checkbox"]):not([type="radio"]),
+  .price-editor-sidebar select {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Hide the Keyboard nudge hint block on narrow screens */
+  .price-nudge-block {
     display: none !important;
   }
 }
@@ -1321,6 +1581,26 @@ button:disabled {
   box-sizing: border-box !important;
   /* No colored fill inside zones - only the thin contour of the inner border is shown. */
   background: transparent !important;
+}
+
+/* Multi-selection in the price editor (admin only): every selected zone (sheet
+   rectangle or list row) gets a high-contrast outline + glow, the ACTIVE zone
+   (moved by arrow keys / shown in the sidebar) a slightly stronger one. */
+.price-zone.zone-selected,
+.price-zone-item.zone-selected {
+  outline: 2px solid #e94560 !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px rgba(233, 69, 96, 0.45), 0 0 10px rgba(233, 69, 96, 0.45);
+}
+.price-zone.zone-active,
+.price-zone-item.zone-active {
+  outline: 3px solid #ffd700 !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px rgba(255, 215, 0, 0.55), 0 0 14px rgba(255, 215, 0, 0.55);
+}
+/* Zones currently being dragged (single or as a group) stay on top of the rest. */
+.price-zone.dragging {
+  z-index: 100 !important;
 }
 
 /* Zone delete (x) / duplicate buttons in the admin overlay: must always be
@@ -2106,3 +2386,9 @@ button:disabled {
     scroll-behavior: auto;
   }
 }
+
+/* Live price-tag effects (gold-shimmer / gold-pulse / club-neon) are driven by
+   applyPriceAnimation() via the Web Animations API in app.js / admin.js, NOT by
+   CSS @keyframes here (which break on `.price-tag` because of `container-type:
+   inline-size`). Nothing to force with `!important` CSS animations anymore - the
+   effects run in JS regardless of `prefers-reduced-motion`.
